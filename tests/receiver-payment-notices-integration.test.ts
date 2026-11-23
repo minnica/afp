@@ -93,6 +93,18 @@ test('pagos Banamex/Mercado Pago: API real, reglas, saldos, aislamiento, concurr
    const config=await load('src/lib/captureConfiguration.ts').captureConfiguration(db,user.id);
    assert.ok(config.paymentPolicies.some(p=>p.source==='BANAMEX_NOTICE'));assert.ok(!config.parsers.some(p=>p.key==='banamex.card-payment.es.v1'));
   });
+  await scenario('Mercado Pago: el nuevo aviso liquida el corte una sola vez con la regla vigente',async c=>{
+   const input=c.event('mercado',[
+    ['a tu tarjeta de crédito','y cubriste la deuda de tu tarjeta'],
+    ['¡Cubriste el total y liberaste límite!','¡Recuperaste todo tu límite disponible!'],
+   ]);
+   assert.equal(present(await c.send(input)).reason,'PAYMENT_AUTOMATIC');
+   assert.equal((await c.post(input)).status,200);
+   assert.equal(await c.count(),1);
+   const cycle=present(await c.readCycle(c.mpCycle.id));
+   assert.equal(cycle.status,'PAID');assert.equal(String(cycle.paidAmount),'67.89');
+   assert.equal(await c.db.dailyExpense.count({where:{userId:c.user.id}}),0);
+  });
   await scenario('sin regla, en observación o sin aceptación: conserva el aviso sin sumar dinero',async c=>{
    await c.db.capturePaymentPolicy.delete({where:{id:present(c.policies[0]).id}});
    assert.equal(present((await c.send(c.event()))).reason,'PAYMENT_POLICY_REQUIRED');

@@ -4,6 +4,16 @@ Historial resumido de decisiones, cambios, migraciones e incidencias que ayudan 
 
 Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0cec0a46d8b482fdfef96116d1d3040282` y sus evidencias. «Publicado», «aplicado» y «pendiente» describen lo documentado en cada fecha; esta consolidación no incluye una comprobación remota nueva. Se conservan las fechas de los registros originales, que pueden usar hora local o UTC. El nombre de una migración identifica su versión, no demuestra cuándo se aplicó.
 
+## 2026-11-23
+
+### Aviso de pago total de Mercado Pago
+
+El título y el cuerpo nuevos del aviso se incorporaron al formato existente y se publicaron en producción con autorización. La integración con PostgreSQL desechable confirmó el pago automático y la protección contra reenvíos. Se corrigieron dos descuentos duplicados en BBVA con autorización. Los cortes conservan su total y fecha de pago, y los avisos originales conservan sus evidencias. [Diagnóstico, verificación y publicación](../artifacts/mercadopago-payment-notice-2026-11-23/README.md).
+
+### Espacio entre moneda e importe en Google Wallet
+
+Dos avisos de compras DiDi del 16 de noviembre llegaron a AFP y quedaron en revisión. El analizador admite el espacio no separable observado después del código de moneda. Pasaron 44 pruebas dirigidas y los tres controles de tipos. Se actualizó Next.js a 16.4.5 y se publicó la corrección en producción. Tras la autorización se recuperaron cuatro cargos. Una lectura independiente confirmó los registros y las dos evidencias conservadas. [Diagnóstico, publicación y verificaciones](../artifacts/wallet-currency-space-2026-11-23/README.md).
+
 ## 2026-11-15
 
 ### Consumo mínimo: sumar las compras registradas sin cotejo obligatorio

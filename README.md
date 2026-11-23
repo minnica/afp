@@ -72,7 +72,7 @@ En **Mi dinero → Cuentas → Registrar retiro**, se elige la cuenta bancaria d
 
 | Área | Implementación |
 | --- | --- |
-| Web | Next.js 16.4.3, App Router y React 19.2.4 |
+| Web | Next.js 16.4.5, App Router y React 19.2.4 |
 | Lenguaje | Código web activo en TypeScript/TSX, con comprobación estricta y `allowJs: false`. Alias `@/*` para `src/*` |
 | UI | Componentes shadcn locales, Radix UI y Tailwind CSS 4; Base UI para el Combobox múltiple |
 | Formularios | React Hook Form y Zod |

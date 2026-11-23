@@ -105,7 +105,7 @@ export function captureNotificationDate(event: CaptureNotice) {
 
 function realWalletPurchase(event: CaptureNotice): CaptureInterpretation | null {
   const fields = captureFields(event.fields ?? {}) || {}, body = fields["android.bigText"] || fields["android.text"] || "";
-  const match = body.match(/^(MXN|USD|EUR)([\d,.]+) con (Joy Banamex|DIDI Credit Card|Nu Mastercard Gold|TDC Platinum) ••(\d{4})$/);
+  const match = body.match(/^(MXN|USD|EUR)\u00a0?([\d,.]+) con (Joy Banamex|DIDI Credit Card|Nu Mastercard Gold|TDC Platinum) ••(\d{4})$/);
   if (!match) return null;
   const [parserKey, aliasSourcePackage] = {
     "DIDI Credit Card": ["wallet.didi-purchase.es.v1", "com.didiglobal.cashloan"],

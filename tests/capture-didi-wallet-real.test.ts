@@ -35,6 +35,15 @@ test('Wallet DiDi real: centavos y miles exactos; medianoche y recepción tardí
   }
 });
 
+test('Wallet DiDi real: acepta el espacio no separable entre la moneda y el importe', () => {
+  const result = interpretCapture(body('MXN\u00a0123.45 con DIDI Credit Card ••0123'));
+  assert.equal(result.reason, 'PURCHASE');
+  assert.equal(result.parserKey, 'wallet.didi-purchase.es.v1');
+  assert.equal(result.proposal.amount, '123.45');
+  assert.equal(result.proposal.currency, 'MXN');
+  assert.equal(present(result.proposal.printedAlias).value, '0123');
+});
+
 test('Wallet DiDi real: estructura, marca y terminación exactas; importes inválidos o texto añadido no crean propuestas', () => {
   for (const text of ['MXN0.00 con DIDI Credit Card ••0123', 'MXN1,23.45 con DIDI Credit Card ••0123',
     'MXN10 con DIDI Credit Card ••0123', 'MXN-1.00 con DIDI Credit Card ••0123', 'MXN123.45 con DIDI Credit Card ••123',

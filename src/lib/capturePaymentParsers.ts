@@ -46,16 +46,21 @@ function banamexPayment(event: CaptureNotice, parseAmount: ParseAmount, notifica
   } };
 }
 
+const mercadoPagoPaymentFormats = [
+  { title: /^Pagaste \$ ([\d,.]+) a tu tarjeta de crédito$/, body: "¡Cubriste el total y liberaste límite!" },
+  { title: /^Pagaste \$ ([\d,.]+) y cubriste la deuda de tu tarjeta$/, body: "¡Recuperaste todo tu límite disponible!" },
+];
+
 function mercadoPagoPayment(event: CaptureNotice, parseAmount: ParseAmount, notificationDate: NotificationDate): CaptureInterpretation | null {
   const fields = captureFields(event.fields ?? {}) || {}, title = fields["android.title"] || "";
   if (!title.startsWith("Pagaste $ ")) return null;
   const base: Omit<CaptureInterpretation, 'reason'> = { parserKey: "mercadopago.card-payment.es.v1", verified: true,
     proposal: { movementType: "CARD_PAYMENT", merchant: "Pago de tarjeta Mercado Pago" } };
   if (conflictingPaymentFields(fields)) return { ...base, reason: "CONFLICTING_FIELDS" };
-  const match = title.match(/^Pagaste \$ ([\d,.]+) a tu tarjeta de crédito$/);
   const body = fields["android.bigText"] || fields["android.text"] || "";
+  const match = mercadoPagoPaymentFormats.find(format => format.body === body)?.title.exec(title);
   const amount = match && parseAmount(match[1]!), date = notificationDate(event);
-  if (!amount || !date || body !== "¡Cubriste el total y liberaste límite!") return { ...base, reason: "INCOMPLETE_FORMAT" };
+  if (!amount || !date) return { ...base, reason: "INCOMPLETE_FORMAT" };
   return { ...base, reason: "PAYMENT_REVIEW", proposal: { ...base.proposal, amount, ...date,
     paymentEvidence: "RECEIVER_ACKNOWLEDGEMENT", paymentCoverage: "FULL",
     missingFields: ["card", "currency", "statementPeriod", "operationDate"],

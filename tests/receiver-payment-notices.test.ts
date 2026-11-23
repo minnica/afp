@@ -47,6 +47,21 @@ test('Mercado Pago: pago total recibido con fecha de publicación México, sin i
  assert.equal(interpretCapture({...mercado, postedAt:'invalid'}).reason,'INCOMPLETE_FORMAT');
 });
 
+test('Mercado Pago: el texto nuevo de pago total conserva el mismo formato y exige que coincidan título y cuerpo', () => {
+ const title = 'y cubriste la deuda de tu tarjeta';
+ const body = '¡Recuperaste todo tu límite disponible!';
+ const newTitle = change(mercado, 'a tu tarjeta de crédito', title);
+ const newBody = change(mercado, '¡Cubriste el total y liberaste límite!', body);
+ const notice = change(newTitle, '¡Cubriste el total y liberaste límite!', body);
+ const result = interpretCapture(notice);
+ assert.equal(result.parserKey, 'mercadopago.card-payment.es.v1');
+ assert.equal(result.reason, 'PAYMENT_REVIEW');
+ assert.deepEqual(result.proposal, interpretCapture(mercado).proposal);
+ for (const incomplete of [newTitle, newBody, change(notice, title, 'y cubriste una parte de la deuda de tu tarjeta'), change(notice, '67.89', '0.00')]) {
+  assert.equal(interpretCapture(incomplete).reason, 'INCOMPLETE_FORMAT');
+ }
+});
+
 test('pagos receptores: otro paquete, campos contradictorios, cancelaciones y otros productos no acreditan abonos', () => {
  for(const event of [banamex,mercado] as const) {
   assert.equal(interpretCapture({...event,sourcePackage:'com.nu.production'}).reason,'UNKNOWN_FORMAT');
