@@ -151,6 +151,32 @@ test('cobros anticipados: Dashboard, resumen y Android retiran solo la fecha pag
   assert.match(stringValue(native[0]?.body), /en 2 días/);
 });
 
+test('cobros vencidos: Dashboard, resumen y Android los conservan tras la ocultación mensual', async () => {
+  const { load, db, rows, cycle } = fixture();
+  cycle.paidAmount = 1000;
+  rows.receivableAccount.push({ id: 'debt', userId: 'a', concept: 'Cobro ficticio', originalAmount: 5000,
+    status: 'ACTIVE', expectedChargeDays: [31], expectedMonthlyPayment: 100, originDate: '2026-01-01',
+    noticeStartDate: '2026-10-01', person: { name: 'Persona ficticia' }, incomes: [{ date: '2026-10-31', amount: 40 }] });
+  const web = async (day: string, path: 'src/app/api/dashboard/route.ts' | 'src/app/api/dashboard/summary/route.ts') => {
+    const result = await load(path).GET({ url: `http://localhost/api/dashboard?clientDate=${day}`, headers: new Headers({ authorization: 'Bearer test' }) });
+    assert.equal(result.status, 200);
+    return array(result.body.importantNotices);
+  };
+  const native = (day: string) => withFixtureDb(load('src/lib/androidNotices.ts').loadAndroidNotices, db, 'a', new Date(`${day}T12:00:00Z`));
+  const [october] = await web('2026-10-31', 'src/app/api/dashboard/route.ts');
+  const key = load('src/lib/noticeDismissals.ts').getNoticeKey;
+  rows.noticeDismissal.push({ userId: 'a', month: '2026-10', noticeKey: uncheckedFixture(key, october) });
+  assert.equal((await native('2026-10-31')).length, 0);
+  const after = await web('2026-11-01', 'src/app/api/dashboard/summary/route.ts');
+  assert.deepEqual(await web('2026-11-01', 'src/app/api/dashboard/route.ts'), after);
+  assert.equal(after.length, 1);
+  const carried = objectValue(after[0]);
+  assert.equal(uncheckedFixture(key, carried), uncheckedFixture(key, october));
+  assert.equal(carried.group, 'overdue');
+  assert.equal(carried.amount, 60);
+  assert.equal((await native('2026-11-01'))[0]?.body, carried.description);
+});
+
 test("suscripciones con tarjeta: Dashboard, resumen y Android comparten aviso, destino y ocultación", async () => {
   const { load, db, rows, cycle, card } = fixture();
   cycle.paidAmount = 1000;

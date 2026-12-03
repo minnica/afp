@@ -4,6 +4,12 @@ Historial resumido de decisiones, cambios, migraciones e incidencias que ayudan 
 
 Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0cec0a46d8b482fdfef96116d1d3040282` y sus evidencias. «Publicado», «aplicado» y «pendiente» describen lo documentado en cada fecha; esta consolidación no incluye una comprobación remota nueva. Se conservan las fechas de los registros originales, que pueden usar hora local o UTC. El nombre de una migración identifica su versión, no demuestra cuándo se aplicó.
 
+## 2026-12-03
+
+### Avisos de cobro vencidos entre meses
+
+El Dashboard, la cabecera móvil y Android conservan los vencimientos por cobrar al cambiar de mes. Los abonos parciales dejan el importe que falta y la ocultación por mes conserva su vigencia. El formulario guarda el vencimiento elegido y la fecha real del ingreso para aplicar los abonos tardíos. La migración aditiva `20261203000000_receivable_notice_rollover` incorpora el seguimiento de las cuentas existentes desde noviembre y deja los ingresos históricos con su asignación por fecha. Implementación local. [Verificación](../artifacts/receivable-notice-rollover-2026-12-03/README.md).
+
 ## 2026-11-23
 
 ### Aviso de pago total de Mercado Pago

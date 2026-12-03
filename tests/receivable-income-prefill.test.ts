@@ -28,7 +28,7 @@ test('cobro: el aviso transmite la cuenta exacta y la fecha bancaria, sin datos 
 test('cobro: usa los datos actuales y limita el importe esperado al saldo pendiente en centavos', () => {
   assert.deepEqual(prepare(), {
     date: '2026-11-15', incomeTypeId: 'payment', source: 'Persona ficticia', concept: 'Equipo ficticio',
-    amount: '350.25', receivableAccountId: account.id, notes: '',
+    amount: '350.25', receivableAccountId: account.id, receivableChargeDate: '2026-11-15', notes: '',
   });
   assert.equal(prepare({ expectedMonthlyPayment: '100.10' }).amount, '100.10');
   assert.equal(prepare({ pendingBalance: 0.01 }).amount, '0.01');
@@ -48,23 +48,31 @@ test('cobro: rechaza enlaces ajenos, cuentas liquidadas, canceladas y saldos sin
 
 test('cobro: valida fechas reales, inicio y calendario vigente; respeta el último día del mes', () => {
   for (const date of ['', 'invalid', '2026-02-30', '2026-11-14', '2025-11-15']) assert.throws(() => prepare({}, date));
-  assert.equal(prepare({}, '2026-02-28').date, '2026-02-28');
-  assert.equal(prepare({}, '2028-02-29').date, '2028-02-29');
+  for (const date of ['2026-02-28', '2028-02-29']) {
+    assert.equal(buildReceivableIncomeDraft([{ ...account, expectedChargeDays: [31] }], types, account.id, date, new Date(`${date}T12:00:00Z`)).date, date);
+  }
   assert.throws(() => prepare({ expectedChargeDays: [] }), /programación/);
 });
 
-test('cobro: un abono anticipado o puntual impide volver a preparar la misma fecha', () => {
+test('cobro: una fecha cubierta se cierra y un abono parcial prepara el faltante', () => {
   const income = { id: 'payment', date: '2026-11-15T12:00:00Z', source: 'Persona ficticia', concept: 'Abono', amount: '10', notes: null };
-  assert.throws(() => prepare({ incomes: [income] }), /ya tiene un ingreso/);
+  assert.equal(prepare({ expectedMonthlyPayment: 100, incomes: [income] }).amount, '90.00');
   for (const date of ['2026-11-13', '2026-11-14']) {
-    assert.throws(() => prepare({ incomes: [{ ...income, date }] }), /ya tiene un ingreso/);
+    assert.throws(() => prepare({ expectedMonthlyPayment: 100, incomes: [{ ...income, date, amount: 100 }] }), /ya no tiene un aviso pendiente/);
   }
   assert.equal(prepare({ incomes: [{ ...income, date: '2026-10-31' }] }).amount, '350.25');
   assert.equal(buildReceivableIncomeDraft([{ ...account, incomes: [income] }], types, account.id, '2026-11-15', new Date('2026-11-14T12:00:00Z')).amount, '350.25');
 });
 
 test('cobro: el día actual se interpreta en México y la fecha bancaria no cambia por zona horaria', () => {
-  const income = { id: 'payment', date: '2026-11-16T12:00:00Z', source: 'Persona ficticia', concept: 'Abono', amount: 10, notes: null };
+  const income = { id: 'payment', date: '2026-11-16T12:00:00Z', source: 'Persona ficticia', concept: 'Abono', amount: 500, notes: null };
   assert.equal(buildReceivableIncomeDraft([{ ...account, incomes: [income] }], types, account.id, '2026-11-15', new Date('2026-11-16T05:59:59Z')).date, '2026-11-15');
-  assert.throws(() => buildReceivableIncomeDraft([{ ...account, incomes: [income] }], types, account.id, '2026-11-15', new Date('2026-11-16T06:00:00Z')), /ya tiene un ingreso/);
+  assert.throws(() => buildReceivableIncomeDraft([{ ...account, incomes: [income] }], types, account.id, '2026-11-15', new Date('2026-11-16T06:00:00Z')), /ya no tiene un aviso pendiente/);
+});
+
+test('cobro: un vencimiento del mes pasado conserva su identidad aparte de la fecha del ingreso', () => {
+  const draft = buildReceivableIncomeDraft([{ ...account, noticeStartDate: '2026-11-01', expectedChargeDays: [31] }],
+    types, account.id, '2026-11-30', new Date('2026-12-03T12:00:00Z'));
+  assert.equal(draft.date, '2026-12-03');
+  assert.equal(draft.receivableChargeDate, '2026-11-30');
 });

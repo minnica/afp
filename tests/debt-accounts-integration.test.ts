@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { array, record } from './helpers/dynamic-values';
-import { present, financialLoader as sourceLoader, stringValue, testHandler, testReply } from './helpers/financial-fixtures';
+import { fixedDate, present, financialLoader as sourceLoader, stringValue, testHandler, testReply } from './helpers/financial-fixtures';
 import { debtAccounts, faultingTransactions } from './helpers/financial-persistence';
 const connectionString = process.env.AFP_TEST_DATABASE_URL;
 
@@ -99,3 +99,53 @@ for (const [kind, route, accounts, key] of [
     }
   });
 }
+
+test('PostgreSQL: un abono tardío liquida solo el vencimiento elegido', { skip: !connectionString }, async () => {
+  assert.ok(connectionString);
+  const url = new URL(connectionString);
+  assert.ok(['localhost', '127.0.0.1'].includes(url.hostname) && url.pathname.startsWith('/afp_test'));
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const user = await db.user.create({ data: { email: `collection-${randomUUID()}@example.test` } });
+  try {
+    const person = await db.person.create({ data: { userId: user.id, name: 'Persona de prueba' } });
+    const incomeType = await db.incomeType.create({ data: { userId: user.id, name: 'Pago recibido' } });
+    const account = await db.receivableAccount.create({ data: { userId: user.id, personId: person.id,
+      concept: 'Deuda de prueba', originType: 'MANUAL', originalAmount: 500, originDate: new Date('2026-12-16'),
+      noticeStartDate: new Date('2026-12-01'), expectedChargeDays: [15, 31], expectedMonthlyPayment: 100 } });
+    const load = sourceLoader({
+      '@/lib/prisma': { prisma: db },
+      '@/lib/calendar/schedule': { scheduleCalendarSync() {} },
+      'next/server': { NextResponse: { json: testReply } },
+      '@supabase/supabase-js': { createClient: () => ({ auth: { getUser: async () => ({ data: { user } }) } }) },
+    }, { Date: fixedDate(new Date('2027-01-16T12:00:00Z')) });
+    const incomeRoute = record(load('src/app/api/incomes/route.ts'));
+    const headers = new Headers({ authorization: 'Bearer test' });
+    const summary = load('src/app/api/dashboard/summary/route.ts');
+    const notices = async () => {
+      const response = await summary.GET({ url: 'http://localhost/api/dashboard/summary?clientDate=2027-01-16', headers });
+      assert.equal(response.status, 200);
+      return array(response.body.importantNotices).map(item => [stringValue(record(item).date).slice(0, 10), record(item).amount]);
+    };
+    const payment = { date: '2027-01-15', receivableChargeDate: '2026-12-31', receivableAccountId: account.id,
+      incomeTypeId: incomeType.id, source: person.name, concept: 'Abono' };
+    const pay = (amount: number) => testHandler(incomeRoute.POST)({ url: 'http://localhost/api/incomes', headers, json: async () => ({ ...payment, amount }) });
+    assert.deepEqual(await notices(), [['2026-12-31', 100], ['2027-01-15', 100]]);
+    assert.equal((await pay(40)).status, 200);
+    assert.deepEqual(await notices(), [['2026-12-31', 60], ['2027-01-15', 100]]);
+    const finalPayments = await Promise.all([pay(60), pay(60)]);
+    assert.deepEqual(finalPayments.map(result => result.status).sort(), [200, 409]);
+    assert.deepEqual(await notices(), [['2027-01-15', 100]]);
+    const registered = await db.income.findMany({ where: { userId: user.id }, orderBy: { amount: 'asc' } });
+    assert.equal(registered.length, 2);
+    for (const income of registered) {
+      assert.equal(income.date.toISOString().slice(0, 10), payment.date);
+      assert.equal(income.receivableChargeDate?.toISOString().slice(0, 10), payment.receivableChargeDate);
+    }
+    const id = present(registered[1]).id;
+    assert.equal((await testHandler(incomeRoute.DELETE)({ url: `http://localhost/api/incomes?id=${id}`, headers })).status, 200);
+    assert.deepEqual(await notices(), [['2026-12-31', 60], ['2027-01-15', 100]]);
+  } finally {
+    await db.user.delete({ where: { id: user.id } });
+    await db.$disconnect();
+  }
+});

@@ -67,3 +67,25 @@ test('cobros: editar, borrar o reasignar el ingreso restaura el aviso sin altera
   assert.equal(buildReceivableNotices([{ ...account, incomes: [] }], at('2026-11-14')).length, 1);
   assert.equal(buildReceivableNotices([{ ...account, incomes: [{ date: '2026-11-12', amount: 100 }] }], at('2026-11-14')).length, 1);
 });
+
+test('cobros: arrastra el vencido y conserva su clave hasta cobrar el faltante', () => {
+  const debt = { ...account, noticeStartDate: '2026-11-01', expectedChargeDays: [30, 31], incomes: [
+    { date: '2026-11-29', amount: 40.20 },
+  ] };
+  const result = (day: string) => buildReceivableNotices([debt], at(day));
+  const [november] = result('2026-11-30');
+  assert.equal(result('2026-11-30').length, 1, 'dos días ajustados al mismo día producen un solo aviso');
+  assert.equal(november?.amount, 59.8);
+  assert.match(november?.description || '', /30 de noviembre de 2026/);
+  assert.equal(result('2026-12-01')[0]?.id, november?.id);
+  assert.equal(result('2026-12-29')[0]?.group, 'overdue');
+  const paid = { ...debt, incomes: [...debt.incomes, { date: '2026-12-29', amount: 59.8, receivableChargeDate: '2026-11-30' }] };
+  assert.deepEqual(buildReceivableNotices([paid], at('2026-12-29')).map(notice => [notice.id, notice.amount]),
+    [['receivable-debt-2026-12-30', 100], ['receivable-debt-2026-12-31', 100]]);
+});
+
+test('cobros: el total de cuotas pendientes queda limitado al saldo real y respeta el origen', () => {
+  const debt = { ...account, noticeStartDate: '2026-11-01', originDate: '2026-11-20', pendingBalance: 130, incomes: [] };
+  assert.deepEqual(buildReceivableNotices([debt], at('2027-01-15')).map(notice => [notice.id, notice.amount]),
+    [['receivable-debt-2026-11-31', 100], ['receivable-debt-2026-12-15', 30]]);
+});

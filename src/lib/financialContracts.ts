@@ -20,6 +20,7 @@ export const financialInputSchema = z.looseObject({
   incomeTypeId: text, receivableAccountId: text, payableAccountId: text, subscriptionId: text, expenseId: text,
   rememberMerchant: z.boolean().optional(), expectedCandidates: text,
   date: optionalDay, startDate: optionalDay, cutDate: optionalDay, dueDate: optionalDay, originDate: optionalDay, expectedDate: optionalDay,
+  receivableChargeDate: optionalDay,
   purchaseDate: optionalDay, deactivatedAt: deactivation, paidAt: optionalDay, postCutCreditDate: optionalDay,
   amount: optionalMoney, originalAmount: optionalMoney, totalAmount: optionalMoney, expectedMonthlyPayment: optionalMoney,
   statementAmount: optionalMoney, paidAmount: optionalMoney, postCutCreditAmount: optionalMoney, cashContributionAmount: optionalMoney,

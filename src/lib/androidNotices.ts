@@ -37,7 +37,7 @@ export async function loadAndroidNotices(db: CaptureDb, userId: string, now: Dat
     db.subscription.findMany({ where, include: { charges: { select: { month: true, status: true, expenseId: true } },
       dailyExpenses: { select: { id: true, date: true, subscriptionCharge: { select: { month: true } } } } } }),
     db.installmentPurchase.findMany({ where }),
-    db.receivableAccount.findMany({ where, include: { person: { select: { name: true } }, incomes: { select: { date: true, amount: true } } } }),
+    db.receivableAccount.findMany({ where, include: { person: { select: { name: true } }, incomes: { where, select: { date: true, amount: true, receivableChargeDate: true } } } }),
     db.noticeDismissal.findMany({ where: { userId, month }, select: { month: true, noticeKey: true } }),
     db.payableAccount.findMany({ where: { userId, expectedDate: { not: null } }, select: {
       id: true, concept: true, originalAmount: true, accountType: true, currentBalance: true,

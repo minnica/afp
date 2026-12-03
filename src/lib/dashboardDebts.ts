@@ -1,21 +1,20 @@
 import type { PrismaClient, Prisma } from '@prisma/client';
-import { mexicoDayNumber } from './financialDates';
-import { RECEIVABLE_ADVANCE_DAYS } from './receivableOccurrences';
+import { RECEIVABLE_ADVANCE_DAYS, receivableNoticeStart } from './receivableOccurrences';
 
-// Los abonos históricos se suman en PostgreSQL. Solo los cobros del mes actual
-// viajan a Node, junto con dos días anteriores para anticipos del día 1.
+// PostgreSQL suma el historial completo. Para los avisos solo se leen los abonos
+// desde el inicio del seguimiento, con margen para los anticipos.
 export async function dashboardReceivables(db: PrismaClient, userId: string, now: Date) {
-  const amounts = await db.$queryRaw<{ id: string; totalPaid: Prisma.Decimal }[]>`
-    SELECT a.id, coalesce(sum(round(i.amount, 2)), 0) AS "totalPaid"
+  const amounts = await db.$queryRaw<{ id: string; noticeStartDate: Date; totalPaid: Prisma.Decimal }[]>`
+    SELECT a.id, a."noticeStartDate", coalesce(sum(round(i.amount, 2)), 0) AS "totalPaid"
     FROM receivable_accounts a LEFT JOIN incomes i ON i."receivableAccountId" = a.id AND i."userId" = ${userId}
     WHERE a."userId" = ${userId} AND a.status <> 'CANCELLED'
     GROUP BY a.id HAVING round(a."originalAmount", 2) + round(a."balanceAdjustment", 2) > coalesce(sum(round(i.amount, 2)), 0)`;
   const paid = new Map(amounts.map(item => [item.id, item.totalPaid]));
-  const day = new Date(mexicoDayNumber(now));
+  const incomeStart = amounts.reduce((start, account) => Math.min(start, receivableNoticeStart(account, now)), receivableNoticeStart({}, now));
   const accounts = await db.receivableAccount.findMany({ where: { userId, id: { in: amounts.map(item => item.id) } },
     select: { id: true, personId: true, concept: true, originalAmount: true, balanceAdjustment: true, originDate: true,
-      expectedMonthlyPayment: true, expectedChargeDays: true, status: true, person: { select: { id: true, name: true } },
-      incomes: { where: { userId, date: { gte: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1 - RECEIVABLE_ADVANCE_DAYS)), lt: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1)) } }, select: { id: true, date: true, amount: true } },
+      expectedMonthlyPayment: true, expectedChargeDays: true, noticeStartDate: true, status: true, person: { select: { id: true, name: true } },
+      incomes: { where: { userId, date: { gte: new Date(incomeStart - RECEIVABLE_ADVANCE_DAYS * 86400000) } }, select: { id: true, date: true, amount: true, receivableChargeDate: true } },
     }, orderBy: [{ status: 'asc' }, { originDate: 'desc' }],
   });
   return accounts.map(account => ({ ...account, totalPaid: paid.get(account.id) || 0 }));

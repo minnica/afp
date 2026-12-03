@@ -132,7 +132,12 @@ export default function IngresosContent() {
   // The notice has its own editable values; the user's manual draft stays intact.
   const formValues: IncomeDraft = collection.draft || { date, incomeTypeId, source, concept, amount, receivableAccountId, notes };
   function setIncomeField(field: keyof IncomeDraft, value: string) {
-    if (collection.draft) collection.setDraft(previous => previous ? { ...previous, [field]: value } : previous);
+    if (collection.draft) collection.setDraft(previous => {
+      if (!previous) return previous;
+      const receivableChargeDate = field === 'receivableAccountId' && value !== previous.receivableAccountId
+        ? undefined : previous.receivableChargeDate;
+      return { ...previous, [field]: value, receivableChargeDate };
+    });
     else {
       const setters = { date: setDate, incomeTypeId: setIncomeTypeId, source: setSource, concept: setConcept, amount: setAmount, receivableAccountId: setReceivableAccountId, notes: setNotes };
       setters[field](value);
@@ -234,6 +239,7 @@ export default function IngresosContent() {
           ...formValues,
           receivableAccountId:
             formValues.receivableAccountId === "NONE" ? null : formValues.receivableAccountId,
+          receivableChargeDate: collection.draft?.receivableChargeDate,
         }),
       });
 
@@ -572,13 +578,15 @@ export default function IngresosContent() {
               } : undefined}
               title={collection.draft ? "Registrar cobro" : "Nuevo ingreso"}
               saveLabel="Guardar ingreso"
-              notice={collection.draft ? "Datos del cobro programado. Revisa la fecha y el importe que recibiste antes de guardar." : undefined}
+              notice={collection.draft?.receivableChargeDate
+                ? `El abono se aplicará al vencimiento del ${formatDate(`${collection.draft.receivableChargeDate}T12:00:00`)}. Indica la fecha en que lo recibiste.`
+                : undefined}
               error={createError}
               isSaving={isSaving}
               onSubmit={createIncome}
             >
               <div className="space-y-2">
-              <Label htmlFor="income-date">Fecha</Label>
+              <Label htmlFor="income-date">{collection.draft?.receivableChargeDate ? 'Fecha del abono' : 'Fecha'}</Label>
               <DatePicker
                 id="income-date"
                 value={formValues.date}

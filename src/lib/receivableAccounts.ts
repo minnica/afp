@@ -12,6 +12,7 @@ export const receivableSelect = {
   originDate: true,
   expectedMonthlyPayment: true,
   expectedChargeDays: true,
+  noticeStartDate: true,
   notes: true,
   status: true,
   originType: true,
@@ -23,6 +24,7 @@ export const receivableSelect = {
     select: {
       id: true,
       date: true,
+      receivableChargeDate: true,
       source: true,
       concept: true,
       amount: true,

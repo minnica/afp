@@ -24,6 +24,7 @@ test('PostgreSQL: registrar un cobro dos días antes retira el aviso sin alterar
       ] as const) {
         const account = await db.receivableAccount.create({ data: { userId: user.id, personId: person.id,
           concept: 'Cobro ficticio', originalAmount: 5000, originType: 'MANUAL', originDate: new Date('2026-01-01T12:00:00Z'),
+          noticeStartDate: new Date(`${chargeDay.slice(0, 7)}-01`),
           expectedChargeDays: [...days], expectedMonthlyPayment: 100 } });
         const load = financialLoader({
           '@/lib/prisma': { prisma: db },

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { uiFetch } from '@/lib/uiClient';
-import { buildReceivableIncomeDraft, type IncomeDraft } from '@/lib/receivableIncomePrefill';
+import { buildReceivableIncomeDraft, type ReceivableIncomeDraft } from '@/lib/receivableIncomePrefill';
 import { errorMessage, type NamedRecord, type Receivable } from '@/lib/uiTypes';
 
 export function useReceivableIncomePrefill(userId: string | undefined, incomeTypes: NamedRecord[], ready: boolean, onReceivablesLoaded: (accounts: Receivable[]) => void) {
@@ -11,7 +11,7 @@ export function useReceivableIncomePrefill(userId: string | undefined, incomeTyp
   const router = useRouter();
   const accountId = params.get('receivableAccountId');
   const chargeDate = params.get('chargeDate') || '';
-  const [draft, setDraft] = useState<IncomeDraft | null>(null);
+  const [draft, setDraft] = useState<ReceivableIncomeDraft | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);

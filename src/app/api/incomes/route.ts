@@ -1,8 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { validDay } from "@/lib/money/dates";
+import { bankDay } from "@/lib/financialDates";
+import { formatReceivable, receivableSelect } from "@/lib/receivableAccounts";
+import { pendingReceivableOccurrences, receivableOccurrenceWindow } from "@/lib/receivableOccurrences";
 import { readFinancialInput } from "@/lib/financialContracts";
-import { apiResponse as NextResponse, requireApiUser, apiAccessErrorResponse, requireOwnedReferences } from "@/lib/apiAuth";
+import { ApiAccessError, apiResponse as NextResponse, requireApiUser, apiAccessErrorResponse, requireOwnedReferences } from "@/lib/apiAuth";
 import { runDebtAccountOperation, refreshDebtAccount } from "@/lib/debtAccountService";
 import { prisma } from "@/lib/prisma";
 
@@ -16,6 +19,7 @@ const incomeSelect = {
   amount: true,
   isEstimated: true,
   receivableAccountId: true,
+  receivableChargeDate: true,
   notes: true,
   createdAt: true,
   updatedAt: true,
@@ -136,6 +140,7 @@ export async function POST(request: Request) {
         concept,
         amount,
         receivableAccountId,
+        receivableChargeDate,
         notes,
       } = body;
 
@@ -161,6 +166,21 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Fecha no válida." }, { status: 400 });
       }
 
+      const chargeDate = parseDateInput(receivableChargeDate);
+      if (chargeDate) {
+        if (!receivableAccountId) throw new ApiAccessError("El vencimiento necesita una cuenta por cobrar vinculada.", 400);
+        const account = await tx.receivableAccount.findUnique({ where: { id: receivableAccountId, userId }, select: receivableSelect });
+        if (!account) throw new ApiAccessError("Cuenta por cobrar no encontrada.", 404);
+        const window = receivableOccurrenceWindow(account, chargeDate);
+        if (!window || bankDay(parsedDate) < window.start) {
+          throw new ApiAccessError("La fecha del abono no corresponde al vencimiento seleccionado.", 400);
+        }
+        const receivable = formatReceivable(account);
+        const stillPending = receivable.status === 'ACTIVE' && pendingReceivableOccurrences(receivable, new Date())
+          .some(item => bankDay(item.date) === bankDay(chargeDate));
+        if (!stillPending) throw new ApiAccessError("El vencimiento ya no está pendiente. Actualiza los avisos antes de guardar.", 409);
+      }
+
       const income = await tx.income.create({
         data: {
           userId,
@@ -170,6 +190,7 @@ export async function POST(request: Request) {
           concept: concept.trim(),
           amount: numericAmount,
           receivableAccountId: receivableAccountId || null,
+          receivableChargeDate: chargeDate,
           notes: notes?.trim() || null,
         },
         select: incomeSelect,
@@ -329,6 +350,7 @@ export async function PATCH(request: Request) {
           amount: numericAmount,
           isEstimated: false,
           receivableAccountId: nextReceivableAccountId,
+          receivableChargeDate: nextReceivableAccountId === previousReceivableAccountId ? existingIncome.receivableChargeDate : null,
           notes: notes?.trim() || null,
         },
         select: incomeSelect,

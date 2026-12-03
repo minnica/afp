@@ -2,7 +2,7 @@ import type { FinancialSubscription, FinancialCycle, StatementCycle, DateValue, 
 export type NoticeCycle = FinancialCycle & { isSettled?: boolean; paymentStatus?: string; calculatedAmount?: number };
 type NoticeCard = { id: string; name: string };
 type NoticeSubscription = Omit<FinancialSubscription, 'dailyExpenses'> & { dailyExpenses?: { date: DateValue; subscriptionCharge?: { month: string } | null }[] };
-type NoticeReceivable = DebtAccount & { id: string; concept: string; expectedChargeDays?: number[]; expectedMonthlyPayment?: MoneyValue; originDate?: DateValue; person?: { name: string } | null; incomes?: ({ date: DateValue } & DebtPayment)[] };
+type NoticeReceivable = DebtAccount & { id: string; concept: string; expectedChargeDays?: number[]; expectedMonthlyPayment?: MoneyValue; originDate?: DateValue; noticeStartDate?: DateValue; pendingBalance?: number; person?: { name: string } | null; incomes?: ({ date: DateValue; receivableChargeDate?: DateValue | null } & DebtPayment)[] };
 type NoticePayable = DebtAccount & { id: string; concept: string; expectedDate?: DateValue | null; person?: { name: string } | null; dailyExpenses?: DebtPayment[] };
 type Payment = { card: NoticeCard; currentPayment?: NoticeCycle | null };
 export interface ImportantNotice { id: string; type: string; group: string; title: string; description: string; date: DateValue; amount: number; receivableAccountId?: string; cycleId?: string }
@@ -10,7 +10,9 @@ import { getCyclePaymentState } from "@/lib/calculations/cardCyclePayments";
 import { getDebtAccountState } from "@/lib/calculations/debtAccounts";
 import { getSubscriptionReceipts, isSubscriptionChargeResolved } from "@/lib/subscriptionCharges";
 import { bankDay, daysUntilBankDate, mexicoDayNumber } from './financialDates';
-import { RECEIVABLE_ADVANCE_DAYS, receivableOccurrenceIncomes } from './receivableOccurrences';
+import { pendingReceivableOccurrences } from './receivableOccurrences';
+
+const collectionDateFormat = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: 'UTC' });
 
 export function shouldIncludeSubscriptionInMonth(subscription: Pick<FinancialSubscription, "frequencyMonths" | "startMonth" | "startYear">, year: number, month: number) {
   const frequencyMonths = Number(subscription.frequencyMonths || 1);
@@ -205,47 +207,21 @@ export function buildPayableNotices(payables: NoticePayable[], now: Date) {
 export function buildReceivableNotices(receivables: NoticeReceivable[], now: Date) {
   const notices = [];
 
-  const date = new Date(mexicoDayNumber(now));
-  const currentYear = date.getUTCFullYear();
-  const currentMonth = date.getUTCMonth() + 1;
-
   for (const receivable of receivables) {
     if (receivable.status !== "ACTIVE") continue;
-
-    const expectedChargeDays = receivable.expectedChargeDays || [];
-
-    if (expectedChargeDays.length === 0) continue;
-
-    const originDate = receivable.originDate
-      ? new Date(bankDay(receivable.originDate))
-      : null;
-
-    for (const day of expectedChargeDays) {
-      const chargeDate = buildDateFromDay(
-        currentYear,
-        currentMonth,
-        Number(day),
-      );
-
-      // No generar aviso para fechas anteriores al inicio de la cuenta
-      if (originDate && chargeDate < originDate) continue;
-
-      const diffDays = getDaysDifference(chargeDate, now);
-
-      if (diffDays > RECEIVABLE_ADVANCE_DAYS) continue;
-
-      const alreadyPaid = receivableOccurrenceIncomes(
-        receivable,
-        chargeDate,
-        now,
-      );
-
-      if (alreadyPaid.length > 0) continue;
-
-      const timing = getNoticeTiming(diffDays);
+    const pendingBalance = receivable.pendingBalance ?? getDebtAccountState(receivable, receivable.incomes || []).pendingBalance;
+    for (const { date, remainingCents, paidCents } of pendingReceivableOccurrences({ ...receivable, pendingBalance }, now)) {
+      const year = date.getUTCFullYear(), month = date.getUTCMonth() + 1;
+      const lastDay = new Date(date);
+      lastDay.setUTCMonth(month, 0);
+      // Conservar el identificador que ya usa Ocultar este aviso por este mes.
+      const day = receivable.expectedChargeDays?.find(day => day === date.getUTCDate()
+        || (date.getUTCDate() === lastDay.getUTCDate() && Number.isInteger(day) && day > date.getUTCDate() && day <= 31));
+      const timing = getNoticeTiming(getDaysDifference(date, now));
+      const amount = (remainingCents ?? 0) / 100;
 
       notices.push({
-        id: `receivable-${receivable.id}-${currentYear}-${currentMonth}-${day}`,
+        id: `receivable-${receivable.id}-${year}-${month}-${day}`,
         receivableAccountId: receivable.id,
         type: "RECEIVABLE",
         group: timing.group,
@@ -253,15 +229,12 @@ export function buildReceivableNotices(receivables: NoticeReceivable[], now: Dat
           timing.group === "overdue"
             ? `Cobro pendiente: ${receivable.person?.name || "Persona"}`
             : `Cobro programado: ${receivable.person?.name || "Persona"}`,
-        description: `${timing.label}\n${
-          receivable.expectedMonthlyPayment
-            ? `Pago esperado: ${formatMoneyForNotice(
-                receivable.expectedMonthlyPayment,
-              )}`
-            : `Cuenta: ${receivable.concept}`
+        description: `Vencimiento: ${collectionDateFormat.format(date)} · ${timing.label}\n${
+          remainingCents === null ? `Cuenta: ${receivable.concept}`
+            : `${paidCents > 0 ? 'Falta por cobrar' : 'Pago esperado'}: ${formatMoneyForNotice(amount)}`
         }`,
-        date: chargeDate,
-        amount: Number(receivable.expectedMonthlyPayment || 0),
+        date,
+        amount,
       });
     }
   }

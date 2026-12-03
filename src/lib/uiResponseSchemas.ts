@@ -680,6 +680,7 @@ const receivablesReceivablesItemIncomesItemSchema = z.object({
   "notes": z.union([z.null(), z.string()]),
   "amount": z.union([z.string(), z.number()]),
   "date": z.string(),
+  "receivableChargeDate": z.string().nullable().optional(),
   "concept": z.string(),
   "source": z.string()
 }).passthrough();
@@ -703,6 +704,7 @@ const receivablesReceivablesItemSchema = z.object({
   "originDate": z.string(),
   "expectedMonthlyPayment": z.union([z.null(), z.union([z.string(), z.number()])]),
   "expectedChargeDays": z.array(z.number()),
+  "noticeStartDate": z.string().optional(),
   "originType": z.union([z.literal("MANUAL"), z.literal("DAILY_EXPENSE"), z.literal("INSTALLMENT_PURCHASE")]),
   "originId": z.union([z.null(), z.string()]),
   "incomes": z.array(receivablesReceivablesItemIncomesItemSchema)
