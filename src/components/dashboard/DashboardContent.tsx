@@ -1,11 +1,8 @@
 "use client";
 import type { Dashboard } from "@/lib/uiTypes";
-
-
-
 import CyclePeriodHelp from "@/components/dashboard/CyclePeriodHelp";
 import { CardUsageWaiverProgress } from "@/components/dashboard/DashboardPanels";
-import { HistoryYear } from "@/components/ui/history-year";
+import { Button } from "@/components/ui/button";
 import { useDashboard } from "@/components/dashboard/DashboardProvider";
 import ImportantNotices from "@/components/dashboard/ImportantNotices";
 import PageSkeleton from "@/components/layout/PageSkeleton";
@@ -22,8 +19,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { formatPaymentDeadline, getDashboardPayment } from "@/lib/cardPaymentPresentation";
 import { MONTH_NAMES, formatCompactDate, formatMoney } from "@/lib/dashboardPresentation";
 import { cn } from "@/lib/utils";
-import { mexicoDayNumber } from '@/lib/financialDates';
-import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 function getLastDayOfMonthUtc(year: number, monthIndex: number) {
   return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
@@ -119,6 +115,7 @@ function getPayrollAccentClass(dueDateString: string) {
 
 function getStatusLabel(status: string) {
   const labels: Record<string, string> = {
+    PROJECTED: "Proyectado",
     OPEN: "Abierto",
     CUT: "Cortado",
     PAYMENT_PENDING: "Pendiente",
@@ -147,43 +144,61 @@ function getStatusBadgeClass(status: string) {
 }
 
 
+function PaymentPeriodPicker({ period, current, onChange }: {
+  period: number; current: number; onChange: (period: number) => void;
+}) {
+  const year = Math.floor(period / 12);
+  const options = [year - 1, year, year + 1]
+    .filter(y => y >= 1900 && y <= 9998)
+    .flatMap(y => MONTH_NAMES.map((name, index) => ({
+      value: String(y * 12 + index), label: `${name} ${y}`,
+    })));
+  return (
+    <div className="flex w-full flex-wrap items-center justify-center gap-2 md:w-auto">
+      <div className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 md:flex md:w-auto">
+        <Button type="button" variant="outline" size="icon-lg" className="size-11 md:size-8"
+          aria-label="Mes anterior" disabled={period === 1900 * 12} onClick={() => onChange(period - 1)}>
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+        <ResponsiveSelect
+          value={String(period)}
+          onValueChange={value => onChange(Number(value))}
+          aria-label={`Mes de pagos de tarjetas: ${MONTH_NAMES[period % 12]} ${year}`}
+          title="Mes de pagos de tarjetas"
+          className="h-11 md:w-40 md:data-[size=default]:h-8"
+          options={options}
+        />
+        <Button type="button" variant="outline" size="icon-lg" className="size-11 md:size-8"
+          aria-label="Mes siguiente" disabled={period === 9998 * 12 + 11} onClick={() => onChange(period + 1)}>
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+      <Button type="button" variant="ghost" disabled={period === current}
+        className="h-11 disabled:hidden md:h-8 md:disabled:inline-flex" onClick={() => onChange(current)}>
+        Mes actual
+      </Button>
+      <span role="status" className="sr-only">Mes de corte, {MONTH_NAMES[period % 12]} {year}</span>
+    </div>
+  );
+}
+
 export default function DashboardContent() {
-  const { dashboard, isLoading, error, today: now, usageHistoryPeriod, setUsageHistoryPeriod, analysisYear, setAnalysisYear } = useDashboard();
+  const { dashboard, summary, isLoading, error, today: now, usageHistoryPeriod, setUsageHistoryPeriod,
+    analysisYear, currentPeriod, paymentPeriod, setPaymentPeriod } = useDashboard();
   const mobile = useIsMobile();
+  const monthIndex = paymentPeriod % 12;
 
-  const financialDate = new Date(mexicoDayNumber(now));
-  const currentYear = analysisYear;
-  const currentMonthIndex = financialDate.getUTCMonth(); // 0-11
+  const cycles = dashboard?.cycles ?? [];
+  const selected = [...cycles, ...(dashboard?.projectedCycles ?? [])]
+    .filter(cycle => cycle.year === analysisYear && cycle.month === monthIndex + 1)
+    .sort((a, b) => Date.parse(a.dueDate) - Date.parse(b.dueDate));
+  const hasCardUsageWaivers = Boolean(summary?.cardUsageWaiversCurrent.length || summary?.cardUsageWaiverHistory.length);
+  const picker = <PaymentPeriodPicker period={paymentPeriod} current={currentPeriod} onChange={setPaymentPeriod} />;
+  const payments = isLoading ? (
+    <p role="status" className="py-10 text-center text-sm text-muted-foreground">Cargando pagos…</p>
+  ) : dashboard ? <PaymentsTable items={selected} today={now} /> : null;
 
-  const [activeMonthTab, setActiveMonthTab] = useState(String(currentMonthIndex));
-
-  const cycles = useMemo(() => dashboard?.cycles || [], [dashboard?.cycles]);
-
-  const activeMonthIndex = Number(activeMonthTab);
-
-  const hasCardUsageWaivers = Boolean(dashboard?.cardUsageWaiversCurrent?.length || dashboard?.cardUsageWaiverHistory?.length);
-
-  const paymentsByMonth = useMemo(() => {
-    const map: Record<number, { card: Dashboard["cycles"][number]["card"]; cycle: Dashboard["cycles"][number] }[]> = {};
-
-    for (let monthIndex = 0; monthIndex < 12; monthIndex++) {
-      map[monthIndex] = cycles
-        .filter((cycle) => {
-          return cycle.year === currentYear && cycle.month - 1 === monthIndex;
-        })
-        .map((cycle) => ({ card: cycle.card, cycle }))
-        .sort((a, b) => {
-          return (
-            new Date(a.cycle.dueDate).getTime() -
-            new Date(b.cycle.dueDate).getTime()
-          );
-        });
-    }
-
-    return map;
-  }, [cycles, currentYear]);
-
-  if (isLoading) {
+  if (isLoading && !summary) {
     return <PageSkeleton variant="dashboard" />;
   }
 
@@ -197,14 +212,13 @@ export default function DashboardContent() {
         ) : null}
 
         <div className="flex flex-col gap-6">
-          <HistoryYear year={analysisYear} onChange={setAnalysisYear} disabled={isLoading} />
           {!mobile ? (
             hasCardUsageWaivers ? (
               <div className="grid gap-6 lg:grid-cols-2">
                 <ImportantNotices />
                 <CardUsageWaiverProgress
-                  currentItems={dashboard?.cardUsageWaiversCurrent || []}
-                  historyItems={dashboard?.cardUsageWaiverHistory || []}
+                  currentItems={summary?.cardUsageWaiversCurrent || []}
+                  historyItems={summary?.cardUsageWaiverHistory || []}
                   today={now}
                   historyPeriod={usageHistoryPeriod}
                   onHistoryPeriodChange={setUsageHistoryPeriod}
@@ -222,44 +236,34 @@ export default function DashboardContent() {
                   Pagos de tarjetas
                 </CardTitle>
                 <CyclePeriodHelp
-                  key={activeMonthTab}
+                  key={paymentPeriod}
                   cycles={cycles}
-                  month={activeMonthIndex + 1}
-                  year={currentYear}
+                  month={monthIndex + 1}
+                  year={analysisYear}
                 />
               </div>
             </CardHeader>
 
             <CardContent>
               {mobile ? (
-                <div className="flex flex-col gap-6">
-                  <ResponsiveSelect
-                    value={activeMonthTab}
-                    onValueChange={setActiveMonthTab}
-                    aria-label={`Mes de pagos de tarjetas: ${MONTH_NAMES[activeMonthIndex]} ${currentYear}`}
-                    title="Mes de pagos de tarjetas"
-                    className="h-11"
-                    options={MONTH_NAMES.map((name, monthIndex) => ({
-                      value: String(monthIndex),
-                      label: `${name} ${currentYear}`,
-                    }))}
-                  />
-                  <PaymentsTable items={paymentsByMonth[activeMonthIndex] || []} today={now} />
+                <div className="flex flex-col gap-4">
+                  {picker}
+                  {payments}
                 </div>
               ) : (
-                <Tabs value={activeMonthTab} onValueChange={setActiveMonthTab}>
-                  <TabsList className="mb-6 h-auto w-full flex-nowrap justify-start overflow-x-auto md:w-fit md:flex-wrap md:justify-center md:overflow-x-visible">
-                    {MONTH_NAMES.map((name, monthIndex) => (
-                      <TabsTrigger key={monthIndex} value={String(monthIndex)} className="flex-none">
-                        {name}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-
-                  {MONTH_NAMES.map((name, monthIndex) => (
-                    <TabsContent key={monthIndex} value={String(monthIndex)}>
-                      <PaymentsTable items={paymentsByMonth[monthIndex] || []} today={now} />
-                    </TabsContent>
+                <Tabs value={String(monthIndex)} onValueChange={value => setPaymentPeriod(analysisYear * 12 + Number(value))} className="gap-5">
+                  <div className="flex flex-wrap items-center gap-3">
+                    {picker}
+                    <TabsList aria-label={`Meses de ${analysisYear}`} className="max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
+                      {MONTH_NAMES.map((name, index) => (
+                        <TabsTrigger key={name} value={String(index)} className="h-6 flex-none">
+                          {name}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </div>
+                  {MONTH_NAMES.map((name, index) => (
+                    <TabsContent key={name} value={String(index)}>{index === monthIndex && payments}</TabsContent>
                   ))}
                 </Tabs>
               )}
@@ -273,11 +277,21 @@ export default function DashboardContent() {
 }
 
 
-function PaymentsTable({ items, today }: { items: { card: Dashboard["cycles"][number]["card"]; cycle: Dashboard["cycles"][number] }[]; today: Date }) {
-  const payments = items.map((item) => ({
-    ...item,
-    payment: getDashboardPayment(item.cycle, today),
-  }));
+type PaymentCycle = Dashboard["cycles"][number] | NonNullable<Dashboard["projectedCycles"]>[number];
+
+function PaymentsTable({ items, today }: { items: PaymentCycle[]; today: Date }) {
+  const payments = items.map(cycle => {
+    const stored = "displayStatus" in cycle ? cycle : null;
+    const payment = getDashboardPayment(cycle, today);
+    const source = payment.isStatement
+      ? Number(stored?.postCutCreditAmount) > 0 ? "Estado de cuenta menos devoluciones" : "Estado de cuenta"
+      : "Estimado";
+    return {
+      cycle, card: cycle.card, payment, source,
+      status: stored?.displayStatus ?? "PROJECTED",
+      partial: stored?.paymentStatus === "PARTIALLY_PAID" ? stored.pendingAmount : null,
+    };
+  });
   const totalCents = payments.reduce((total, { payment }) => total + Math.round(payment.amount * 100), 0);
   const payrollCents = payments.reduce((totals, { cycle, payment }) => {
     totals[getPayrollGroupForDueDate(cycle.dueDate).group as "Q15" | "Q30"] += Math.round(payment.amount * 100);
@@ -296,6 +310,11 @@ function PaymentsTable({ items, today }: { items: { card: Dashboard["cycles"][nu
 
   return (
     <div>
+      {payments.some(item => item.status === "PROJECTED") && (
+        <p className="mb-3 text-sm text-muted-foreground">
+          La proyección usa las fechas habituales de cada tarjeta e incluye cargos registrados, mensualidades y suscripciones.
+        </p>
+      )}
       <Item variant="muted" size="sm" role="region" aria-label="Resumen de pagos del mes" className="mb-4">
         <ItemContent className="min-w-0">
           <dl className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-3">
@@ -323,7 +342,7 @@ function PaymentsTable({ items, today }: { items: { card: Dashboard["cycles"][nu
       </Item>
 
       <div className="grid gap-3 md:hidden" role="list" aria-label="Pagos de tarjetas del mes">
-        {payments.map(({ card, cycle, payment }) => (
+        {payments.map(({ card, cycle, payment, status, source, partial }) => (
           <div
             key={cycle.id}
             role="listitem"
@@ -333,10 +352,10 @@ function PaymentsTable({ items, today }: { items: { card: Dashboard["cycles"][nu
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="break-words font-medium">{card.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Corte: {formatCompactDate(cycle.cutDate)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Corte: {formatCompactDate(cycle.cutDate, today)}</p>
               </div>
-              <Badge variant="outline" className={getStatusBadgeClass(cycle.displayStatus)}>
-                {getStatusLabel(cycle.displayStatus)}
+              <Badge variant="outline" className={getStatusBadgeClass(status)}>
+                {getStatusLabel(status)}
               </Badge>
             </div>
             <dl className="grid grid-cols-2 gap-3">
@@ -344,15 +363,15 @@ function PaymentsTable({ items, today }: { items: { card: Dashboard["cycles"][nu
                 <dt className="text-xs text-muted-foreground">Pago del período</dt>
                 <dd className="mt-1">
                   <p className="break-words text-xl font-semibold tabular-nums">{formatMoney(payment.amount)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{payment.isStatement ? Number(cycle.postCutCreditAmount) > 0 ? "Estado de cuenta menos devoluciones" : "Estado de cuenta" : "Estimado"}</p>
-                  {cycle.paymentStatus === "PARTIALLY_PAID" && <p className="mt-1 text-xs text-warning">Pago parcial · Pendiente: {formatMoney(cycle.pendingAmount)}</p>}
+                  <p className="mt-1 text-xs text-muted-foreground">{source}</p>
+                  {partial !== null && <p className="mt-1 text-xs text-warning">Pago parcial · Pendiente: {formatMoney(partial)}</p>}
                 </dd>
               </div>
               <div className="min-w-0 text-right">
                 <dt className="text-xs text-muted-foreground">Límite de pago</dt>
                 <dd className="mt-1 text-sm font-semibold">
-                  {formatPaymentDeadline(cycle.dueDate, today).split(/ (?=\[)/).map((part, index) => (
-                    <span key={part} className={cn("block", index > 0 && "whitespace-nowrap text-xs font-normal text-muted-foreground")}>{part}</span>
+                  {formatPaymentDeadline(cycle.dueDate, today, { includeYear: true }).split(/ (?=\[)/).map((part, index) => (
+                    <span key={part} className={cn("block", index > 0 && "text-xs font-normal text-muted-foreground")}>{part}</span>
                   ))}
                 </dd>
               </div>
@@ -373,18 +392,18 @@ function PaymentsTable({ items, today }: { items: { card: Dashboard["cycles"][nu
             </TableRow>
           </TableHeader>
           <TableBody>
-            {payments.map(({ card, cycle, payment }) => (
+            {payments.map(({ card, cycle, payment, status, source, partial }) => (
               <TableRow key={cycle.id}>
                 <TableCell className={cn("font-medium", getPayrollAccentClass(cycle.dueDate))}>{card.name}</TableCell>
                 <TableCell>
                   <p className="text-base font-semibold tabular-nums">{formatMoney(payment.amount)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{payment.isStatement ? Number(cycle.postCutCreditAmount) > 0 ? "Estado de cuenta menos devoluciones" : "Estado de cuenta" : "Estimado"}</p>
-                  {cycle.paymentStatus === "PARTIALLY_PAID" && <p className="mt-1 text-xs text-warning">Pago parcial · Pendiente: {formatMoney(cycle.pendingAmount)}</p>}
+                  <p className="mt-1 text-xs text-muted-foreground">{source}</p>
+                  {partial !== null && <p className="mt-1 text-xs text-warning">Pago parcial · Pendiente: {formatMoney(partial)}</p>}
                 </TableCell>
-                <TableCell className="font-semibold">{formatCompactDate(cycle.dueDate)}</TableCell>
-                <TableCell>{formatCompactDate(cycle.cutDate)}</TableCell>
+                <TableCell className="font-semibold">{formatCompactDate(cycle.dueDate, today)}</TableCell>
+                <TableCell>{formatCompactDate(cycle.cutDate, today)}</TableCell>
                 <TableCell>
-                  <Badge variant="outline" className={getStatusBadgeClass(cycle.displayStatus)}>{getStatusLabel(cycle.displayStatus)}</Badge>
+                  <Badge variant="outline" className={getStatusBadgeClass(status)}>{getStatusLabel(status)}</Badge>
                 </TableCell>
               </TableRow>
             ))}

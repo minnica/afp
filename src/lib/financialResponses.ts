@@ -22,6 +22,11 @@ const usage = z.object({ card: named, status: z.string(), isExempt: z.boolean(),
 const notice = z.object({ id, type: z.string(), group: z.string(), title: z.string(), description: z.string(), date: z.string(), amount: z.number() });
 const byMonth = <T extends z.ZodType>(schema: T) => z.record(z.string(), schema);
 export const dashboardResponseSchema = z.object({
+  projectedCycles: z.array(z.object({
+    id, cardId: id, card: named, year: z.number(), month: z.number(),
+    startDate: z.string(), cutDate: z.string(), dueDate: z.string(),
+    calculatedAmount: z.number(), cashContributionsAmount: z.number(), statementAmount: z.null(),
+  })).optional(),
   payments: z.array(z.object({ card: named, previousPayment: cycleResponseSchema.nullish(), currentPayment: cycleResponseSchema.nullish(), nextPayment: cycleResponseSchema.nullish() })), cycles: z.array(cycleResponseSchema),
   monthlySummary: z.object({ incomeTotal: z.number(), dailyExpensesTotal: z.number(), subscriptionsTotal: z.number(), installmentPurchasesTotal: z.number(), monthlyExpenseTotal: z.number(), monthlyDifference: z.number() }),
   categoryBreakdownPrev: z.array(category), categoryBreakdownCurrent: z.array(category), categoryBreakdownNext: z.array(category), categoryBreakdownByMonth: byMonth(z.array(category)),

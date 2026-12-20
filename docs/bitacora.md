@@ -4,6 +4,12 @@ Historial resumido de decisiones, cambios, migraciones e incidencias que ayudan 
 
 Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0cec0a46d8b482fdfef96116d1d3040282` y sus evidencias. «Publicado», «aplicado» y «pendiente» describen lo documentado en cada fecha; esta consolidación no incluye una comprobación remota nueva. Se conservan las fechas de los registros originales, que pueden usar hora local o UTC. El nombre de una migración identifica su versión, no demuestra cuándo se aplicó.
 
+## 2026-12-20
+
+### Pagos de tarjetas después de diciembre
+
+El Dashboard permite cruzar de año desde «Pagos de tarjetas» y volver al mes actual. Las tarjetas sin ciclo futuro guardado muestran fechas y pagos proyectados con el mismo cálculo de cargos que los ciclos existentes. Se conserva el mes de corte como criterio para los totales y se mantiene la consulta sin escrituras. Cambio local, sin migraciones. [Pruebas y capturas](../artifacts/dashboard-pagos-2026-12-20/README.md).
+
 ## 2026-12-03
 
 ### Avisos de cobro vencidos entre meses

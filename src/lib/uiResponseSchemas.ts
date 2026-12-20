@@ -1042,6 +1042,7 @@ const dashboardImportantNoticesItemSchema = z.object({
 }).passthrough();
 
 const dashboardSchema = z.object({
+  "projectedCycles": financialReadSchemas.dashboard.shape.projectedCycles,
   "payments": z.array(dashboardPaymentsItemSchema),
   "cycles": z.array(dashboardPaymentsItemPreviousPaymentSchema),
   "monthlySummary": dashboardMonthlySummarySchema,

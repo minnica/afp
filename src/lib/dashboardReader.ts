@@ -1,6 +1,7 @@
 import { dashboardReceivables, dashboardPayables } from "@/lib/dashboardDebts";
 import { nuHistoryReferences } from "@/lib/nuHistory";
-import type { DateValue, MoneyValue, DebtAccount } from '@/lib/calculations/types';
+import type { DateValue, MoneyValue, DebtAccount, FinancialCycle } from '@/lib/calculations/types';
+import { projectCardCycles } from "@/lib/calculations/cardCycleDates";
 type DExpense = Prisma.DailyExpenseGetPayload<{select: typeof dashboardExpenseSelect}>;
 type DSub = Omit<Prisma.SubscriptionGetPayload<{select: typeof dashboardSubscriptionSelect}>, 'amount'> & { amount: Exclude<MoneyValue, undefined> };
 type DPurchase = Prisma.InstallmentPurchaseGetPayload<{select: typeof dashboardPurchaseSelect}>;
@@ -403,7 +404,7 @@ function buildWeeklyComparison({ expenses, subscriptions = [], purchases = [], c
   };
 }
 
-function buildCardMonthlyComparison({ cyclesWithAmounts, cards, currentYear, currentMonth }: { cyclesWithAmounts: (Omit<DCycle, "statementAmount" | "credits"> & { statementAmount: number | null; calculatedAmount: number; cashContributionsAmount: number })[]; cards: { id: string; name: string }[]; currentYear: number; currentMonth: number }) {
+function buildCardMonthlyComparison({ cyclesWithAmounts, cards, currentYear, currentMonth }: { cyclesWithAmounts: (Pick<DCycle, "cardId" | "cutDate"> & { statementAmount: number | null; calculatedAmount: number; cashContributionsAmount: number })[]; cards: { id: string; name: string }[]; currentYear: number; currentMonth: number }) {
   const prevDate = new Date(Date.UTC(currentYear, currentMonth - 2, 1));
   const prevYear = prevDate.getUTCFullYear();
   const prevMonth = prevDate.getUTCMonth() + 1;
@@ -564,25 +565,17 @@ export async function loadDashboard(request: Request, summary = false) {
       ];
     };
 
-    const cyclesWithAmounts = cardCycles.map((cycle) => {
-      const amounts = calculateCycleAmount({
-        cycle,
-        expenses,
-        subscriptions,
-        purchases,
-        expensesByCardId,
-        subscriptionsByCardId,
-        purchasesByCardId,
-        includeBreakdown: false,
-      });
-
-      return {
-        ...cycle,
-        ...getCyclePaymentState(cycle, now),
-        dataWarnings: getCyclePeriodWarnings(cycle, cardCycles),
-        ...amounts,
-      };
+    const amountsFor = (cycle: FinancialCycle) => calculateCycleAmount({
+      cycle, expenses, subscriptions, purchases,
+      expensesByCardId, subscriptionsByCardId, purchasesByCardId,
+      includeBreakdown: false,
     });
+    const cyclesWithAmounts = cardCycles.map((cycle) => ({
+      ...cycle,
+      ...getCyclePaymentState(cycle, now),
+      dataWarnings: getCyclePeriodWarnings(cycle, cardCycles),
+      ...amountsFor(cycle),
+    }));
 
     const payments = buildDashboardPayments(cards, cyclesWithAmounts, now);
 
@@ -593,6 +586,15 @@ export async function loadDashboard(request: Request, summary = false) {
     const cardUsageWaiverHistory = buildCardUsageWaiverHistory(usageArgs);
     const importantNotices = buildImportantNotices({ payments, subscriptions, activeReceivables, payables, cyclesWithAmounts, cards, now });
     if (summary) return NextResponse.json({ importantNotices, cardUsageWaiversCurrent, cardUsageWaiverHistory });
+
+    // La ventana anual ya incluye diciembre anterior para los cargos de enero.
+    // Mantener las proyecciones fuera de los avisos y del consumo vigente.
+    const projectedCycles = projectCardCycles(cards, cardCycles, currentYear, now).map(cycle => {
+      const { calculatedAmount, cashContributionsAmount } = amountsFor(cycle);
+      return { ...cycle, card: { id: cycle.card.id, name: cycle.card.name },
+        calculatedAmount, cashContributionsAmount, statementAmount: null };
+    });
+    const comparisonCycles = [...cyclesWithAmounts, ...projectedCycles];
 
     const monthlyExpenses = getExpensesForMonth(currentYear, currentMonth);
 
@@ -705,7 +707,7 @@ export async function loadDashboard(request: Request, summary = false) {
     const cardMonthlyComparisonByMonth: Record<number, ReturnType<typeof buildCardMonthlyComparison>> = {};
     for (let m = 0; m < 12; m++) {
       cardMonthlyComparisonByMonth[m] = buildCardMonthlyComparison({
-        cyclesWithAmounts,
+        cyclesWithAmounts: comparisonCycles,
         cards,
         currentYear,
         currentMonth: m + 1,
@@ -730,6 +732,7 @@ export async function loadDashboard(request: Request, summary = false) {
     return NextResponse.json({
       payments,
       cycles: cyclesWithAmounts,
+      projectedCycles,
       monthlySummary: {
         incomeTotal,
         dailyExpensesTotal,

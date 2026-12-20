@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { array, indexed, record } from './helpers/dynamic-values';
 import { branch, present } from './helpers/financial-fixtures';
 import { routeContext as context } from './helpers/legacy-route-context.ts';
+import { projectCardCycles } from '../src/lib/calculations/cardCycleDates';
+import { formatCompactDate } from '../src/lib/dashboardPresentation';
 const ctx = context("dashboard");
 const card = { id: "card", name: "Tarjeta", usualCutDay: 10 };
 const cycle = (month: number) => ({ id: `cycle-${month}`, cardId: card.id, card, year: 2024, month,
@@ -12,6 +14,33 @@ const cycle = (month: number) => ({ id: `cycle-${month}`, cardId: card.id, card,
 });
 const subscription = { id: "sub", categoryId: "cat1", amount: 100, chargeDay: 20,
   isActive: true, startYear: 2024, startMonth: 1, frequencyMonths: 1, paymentMethod: "CASH" as const };
+
+test("proyección de cortes: respeta el día de México y no rellena el historial", () => {
+  const cards = [{ ...card, usualCutDay: 31, usualDueDay: 5 }];
+  const now = new Date("2027-01-01T05:59:59Z");
+  const december = projectCardCycles(cards, [], 2026, now);
+  assert.equal(december.length, 1);
+  assert.equal(december[0]?.month, 12);
+  assert.equal(formatCompactDate(december[0]?.cutDate, now), "31 diciembre [Hoy]");
+  assert.equal(formatCompactDate(december[0]?.dueDate, now), "5 enero 2027 [+5]");
+  assert.deepEqual(projectCardCycles(cards, [], 2026, new Date("2027-01-01T06:00:00Z")), []);
+});
+
+test("proyección de cortes: ajusta febrero y usa solo el corte inmediato de la misma tarjeta", () => {
+  const cards = [{ ...card, usualCutDay: 31, usualDueDay: 30 }];
+  const stored = [
+    { cardId: card.id, year: 2026, month: 12, cutDate: "2026-12-15" },
+    { cardId: "otra", year: 2027, month: 12, cutDate: "2027-12-12" },
+    { cardId: card.id, year: 2028, month: 3, cutDate: "2028-03-28" },
+  ];
+  const result = projectCardCycles(cards, stored, 2028, new Date("2026-12-20T12:00:00Z"));
+  assert.equal(result.length, 11);
+  assert.equal(result[0]?.startDate.toISOString().slice(0, 10), "2028-01-01");
+  assert.equal(result[0]?.dueDate.toISOString().slice(0, 10), "2028-02-29");
+  assert.equal(result[1]?.cutDate.toISOString().slice(0, 10), "2028-02-29");
+  assert.equal(result[2]?.month, 4);
+  assert.equal(result[2]?.startDate.toISOString().slice(0, 10), "2028-03-29");
+});
 
 test("gastos compartidos: semanas, categorías y tarjetas usan la parte personal y el banco conserva el cargo", () => {
   const sharedCard = { ...card, usagePolicy: { productKey: "HSBC_ZERO" } };

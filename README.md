@@ -32,7 +32,7 @@ Las páginas muestran primero su contenido normal. Los formularios de creación 
 
 | Ruta | Función |
 | --- | --- |
-| `/dashboard` | Avisos importantes, consumo mínimo y pagos de tarjetas del período |
+| `/dashboard` | Avisos importantes, consumo mínimo y pagos de tarjetas por mes de corte, con proyecciones futuras |
 | `/mi-dinero` | Cuentas, movimientos, rendimientos, presupuestos y proyección de liquidez |
 | `/gastos` | Gastos en efectivo, crédito o débito; captura sin conexión y cobros de suscripciones |
 | `/registro-automatico` | Revisión de avisos, ingresos, gastos, pagos, devoluciones, transferencias y retiros; ajustes del teléfono y reglas |
@@ -386,7 +386,11 @@ Las recargas tras guardar, editar, borrar o sincronizar pendientes usan los filt
 
 ### Ventanas e historial de Gastos, Dashboard y Ciclos · A13
 
-Dashboard y Análisis comparten `GET /api/dashboard` y el año seleccionado. `year` admite 1900–9998 y usa por defecto el año de México. La ventana de análisis comprende diciembre anterior, el año elegido y enero siguiente: conserva enero contra diciembre y las previsiones del mes siguiente. El selector de año permite consultar los períodos anteriores. Se incorporan además los cortes históricos aún pendientes o sin estado capturado, las tarjetas del batch de pago activo y sus vecinos. Una marca antigua `PAID` con abono parcial no excluye el corte.
+En **Dashboard → Pagos de tarjetas**, las flechas permiten avanzar de diciembre a enero del año siguiente y retroceder. El selector muestra los meses del año elegido, del anterior y del siguiente. En escritorio también se puede pulsar una pestaña del año visible. «Mes actual» vuelve al período vigente en México. El total y las dos quincenas agrupan tarjetas por **mes de corte**, aunque el límite de pago caiga en el mes siguiente.
+
+Si falta un ciclo y su corte habitual es hoy o posterior, AFP muestra el pago como **Proyectado**. Usa las fechas habituales de la tarjeta y, si existe el corte del mes inmediato anterior, empieza al día siguiente de ese corte. Incluye gastos de crédito registrados, mensualidades vigentes y suscripciones previstas, respetando las confirmaciones y omisiones. Los ciclos guardados tienen prioridad. Consultar una proyección no genera ciclos, movimientos ni avisos. [Verificación con datos ficticios](artifacts/dashboard-pagos-2026-12-20/README.md).
+
+Dashboard y Análisis comparten `GET /api/dashboard` y el año seleccionado. `year` admite 1900–9998 y usa por defecto el año de México. La ventana de análisis comprende diciembre anterior, el año elegido y enero siguiente. La respuesta separa los ciclos guardados en `cycles` de los calculados en `projectedCycles`. El comparativo por tarjeta usa ambos. Se incorporan además los cortes históricos aún pendientes o sin estado capturado, las tarjetas del batch de pago activo y sus vecinos. Una marca antigua `PAID` con abono parcial no excluye el corte.
 
 Fuera de Dashboard y Análisis, la cabecera móvil usa `GET /api/dashboard/summary`: avisos, consumo vigente e historial reciente del contexto consultado, sin matrices anuales de semanas/categorías ni listados financieros completos. Conserva la carga compartida por propietario y modo; cambiar de ruta, año o cuenta invalida la lectura anterior. Los períodos más antiguos se consultan por año en Dashboard. El día de los avisos sigue siendo el actual de México al revisar otro año.
 

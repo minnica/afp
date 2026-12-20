@@ -12,7 +12,7 @@ import type { UiResponse } from "@/lib/uiResponseSchemas";
 import type { Dashboard } from "@/lib/uiTypes";
 import { errorMessage } from "@/lib/uiTypes";
 import { ensureUserSetup } from "@/lib/userSetup";
-import { nextMexicoMidnight, todayInMexico } from '@/lib/financialDates';
+import { mexicoDayNumber, nextMexicoMidnight, todayInMexico } from '@/lib/financialDates';
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -29,13 +29,29 @@ function useDashboardState() {
   const mobile = useIsMobile();
   const [state, setState] = useState(initialState);
   const [today, setToday] = useState(() => new Date());
-  const [analysisYear, setAnalysisYear] = useState(() => Number(todayInMexico().slice(0, 4)));
+  const financialDate = new Date(mexicoDayNumber(today));
+  const currentPeriod = financialDate.getUTCFullYear() * 12 + financialDate.getUTCMonth();
+  const [selectedPeriod, setSelectedPeriod] = useState<number | null>(null);
+  const paymentPeriod = selectedPeriod ?? currentPeriod;
+  const analysisYear = Math.floor(paymentPeriod / 12);
   const [usageHistoryPeriod, setUsageHistoryPeriod] = useState("");
   const requestRef = useRef<DashboardRequest | null>(null);
   const loadedRouteRef = useRef<string | null>(null);
   const userIdRef = useRef<string | null>(null);
   const generationRef = useRef(0);
   const fullYearRef = useRef<number | null>(null);
+  const setPaymentPeriod = useCallback((period: number) => {
+    if (Math.floor(period / 12) !== analysisYear) {
+      // No mezclar el año nuevo con los ciclos vecinos de la respuesta anterior.
+      generationRef.current += 1;
+      requestRef.current?.controller.abort();
+      setState(previous => ({ ...previous, dashboard: null, isLoading: true, error: "" }));
+    }
+    setSelectedPeriod(period === currentPeriod ? null : period);
+  }, [analysisYear, currentPeriod]);
+  const setAnalysisYear = useCallback((year: number) => {
+    setPaymentPeriod(year * 12 + paymentPeriod % 12);
+  }, [paymentPeriod, setPaymentPeriod]);
   const noticePreferences = useNoticeDismissals({
     userId: state.userId,
     month: getNoticeMonth(today),
@@ -153,6 +169,7 @@ function useDashboardState() {
         fullYearRef.current = null;
         loadedRouteRef.current = null;
         setState(initialState);
+        setSelectedPeriod(null);
         setUsageHistoryPeriod("");
         if (event === "SIGNED_OUT" && !localLogoutRunning) router.replace("/login");
       }
@@ -168,9 +185,11 @@ function useDashboardState() {
 
   const value = useMemo(() => ({
     ...state, refresh, retry: refresh, today, analysisYear, setAnalysisYear,
+    currentPeriod, paymentPeriod, setPaymentPeriod,
     usageHistoryPeriod, setUsageHistoryPeriod,
     noticePreferences, visibleNotices: notices.visible, hiddenNotices: notices.hidden,
-  }), [state, refresh, today, analysisYear, usageHistoryPeriod, noticePreferences, notices.visible, notices.hidden]);
+  }), [state, refresh, today, analysisYear, setAnalysisYear, currentPeriod, paymentPeriod, setPaymentPeriod,
+    usageHistoryPeriod, noticePreferences, notices.visible, notices.hidden]);
 
   return value;
 }

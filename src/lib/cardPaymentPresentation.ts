@@ -13,7 +13,7 @@ export function getDashboardPayment(cycle: { cutDate?: DateValue; statementAmoun
   return { amount: Math.round(amount * 100) / 100, isStatement };
 }
 
-export function formatPaymentDeadline(dateString: DateValue | null | undefined, today: Date, { includePreposition = false, includeDate = true } = {}) {
+export function formatPaymentDeadline(dateString: DateValue | null | undefined, today: Date, { includePreposition = false, includeDate = true, includeYear = false } = {}) {
   if (!dateString) return "-";
   const date = new Date(dateString);
   if (!Number.isFinite(date.getTime())) return "-";
@@ -28,6 +28,6 @@ export function formatPaymentDeadline(dateString: DateValue | null | undefined, 
 
   if (!includeDate) return timing;
   const month = new Intl.DateTimeFormat("es-MX", { month: "long", timeZone: "UTC" }).format(date);
-  const dateLabel = `${date.getUTCDate()}${includePreposition ? " de " : " "}${month}`;
+  const dateLabel = `${date.getUTCDate()}${includePreposition ? " de " : " "}${month}${includeYear ? " " + date.getUTCFullYear() : ""}`;
   return `${timing} [${dateLabel}]`;
 }

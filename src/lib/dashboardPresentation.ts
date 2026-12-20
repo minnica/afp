@@ -1,5 +1,4 @@
-import { format } from "date-fns";
-import { es } from "date-fns/locale";
+import { daysUntilBankDate, mexicoDayNumber } from "./financialDates";
 
 export const MONTH_NAMES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -15,27 +14,15 @@ export function formatMoney(value: unknown) {
   }).format(numberValue);
 }
 
-export function formatCompactDate(dateString: Date | string | null | undefined) {
+export function formatCompactDate(dateString: Date | string | null | undefined, today: Date) {
   if (!dateString) return "-";
 
   const date = new Date(dateString);
-  const dateText = format(new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12), "d MMMM", { locale: es });
-
-  const today = new Date();
-
-  const todayUtc = Date.UTC(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate(),
-  );
-
-  const targetUtc = Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate(),
-  );
-
-  const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+  const month = date.toLocaleDateString("es-MX", { month: "long", timeZone: "UTC" });
+  const year = date.getUTCFullYear();
+  const sameYear = year === new Date(mexicoDayNumber(today)).getUTCFullYear();
+  const dateText = `${date.getUTCDate()} ${month}${sameYear ? "" : ` ${year}`}`;
+  const diffDays = daysUntilBankDate(date, today);
 
   if (diffDays === 0) return `${dateText} [Hoy]`;
   if (diffDays > 0) return `${dateText} [+${diffDays}]`;

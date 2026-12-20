@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fixtureConnection, fixtureDatabase } from './helpers/fixture-database';
 import { financialLoader, testHandler, testReply } from './helpers/financial-fixtures';
 import { record, array } from './helpers/dynamic-values';
+import { uiResponseSchemas } from '../src/lib/uiResponseSchemas';
 
 const connection = process.env.AFP_TEST_DATABASE_URL;
 test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !connection }, async t => {
@@ -173,6 +174,50 @@ test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !conne
       await db.dailyExpense.delete({ where: { id: expense.id } });
       assert.equal((await notices(false)).length, 1);
       assert.equal((await notices(true)).length, 1);
+    });
+    await t.test('Dashboard proyecta enero sin crear ciclos ni cambiar los avisos actuales', async () => {
+      const userId = other.id;
+      const { id: categoryId } = await db.category.create({ data: { userId, name: 'Prueba de proyección' } });
+      const { id: cardId } = await db.card.create({ data: { userId, name: 'Tarjeta de prueba', usualCutDay: 10, usualDueDay: 5 } });
+      const data = { userId, cardId, categoryId };
+      await db.cardCycle.create({ data: { userId, cardId, year: 2026, month: 12, datesConfirmedAt: new Date('2026-12-12'),
+        startDate: new Date('2026-11-11'), cutDate: new Date('2026-12-12'), dueDate: new Date('2027-01-05'), statementAmount: 50 } });
+      await db.dailyExpense.createMany({ data: [
+        { ...data, paymentMethod: 'CARD', concept: 'Ya en diciembre', date: new Date('2026-12-12'), amount: 50 },
+        { ...data, paymentMethod: 'CARD', concept: 'Después del corte', date: new Date('2026-12-13'), amount: 45.23 },
+      ] });
+      await db.installmentPurchase.create({ data: { ...data, concept: 'Dos mensualidades', purchaseDate: new Date('2026-12-02'), months: 2, totalAmount: 200 } });
+      const sub = await db.subscription.create({ data: { ...data, name: 'Cargo mensual', paymentMethod: 'CARD', amount: 30, chargeDay: 3, startYear: 2027, startMonth: 1 } });
+      await db.subscriptionCharge.create({ data: { userId, subscriptionId: sub.id, month: '2027-02', status: 'SKIPPED' } });
+      const request = { url: 'http://localhost/api/dashboard?year=2027&clientDate=2026-12-20', headers: new Headers({ authorization: `Bearer ${userId}` }) };
+      const read = async () => {
+        const response = await load('src/app/api/dashboard/route.ts').GET(request);
+        assert.equal(response.status, 200);
+        return uiResponseSchemas.dashboard.parse(response.body);
+      };
+      const result = await read();
+      const january = result.projectedCycles?.[0];
+      assert.equal(result.projectedCycles?.length, 12);
+      assert.equal(january?.startDate.slice(0, 10), '2026-12-13');
+      assert.equal(january?.cutDate.slice(0, 10), '2027-01-10');
+      assert.equal(january?.dueDate.slice(0, 10), '2027-02-05');
+      assert.equal(january?.calculatedAmount, 175.23);
+      assert.equal(result.projectedCycles?.[1]?.calculatedAmount, 0);
+      assert.equal(result.projectedCycles?.[2]?.calculatedAmount, 30);
+      assert.equal(result.cardMonthlyComparisonByMonth[0]?.data[0]?.currAmount, 175.23);
+      const summary = await load('src/app/api/dashboard/summary/route.ts').GET(request);
+      assert.deepEqual(result.importantNotices, summary.body.importantNotices);
+      assert.equal(summary.body.projectedCycles, undefined);
+      assert.equal(await db.cardCycle.count({ where: { userId } }), 1);
+      assert.equal(await db.dailyExpense.count({ where: { userId } }), 2);
+
+      const saved = await db.cardCycle.create({ data: { userId, cardId, year: 2027, month: 1,
+        startDate: new Date('2026-12-13'), cutDate: new Date('2027-01-11'), dueDate: new Date('2027-02-06') } });
+      const updated = await read();
+      assert.equal(updated.cycles.find(c => c.id === saved.id)?.calculatedAmount, 175.23);
+      assert.equal(updated.projectedCycles?.length, 11);
+      assert.equal(updated.projectedCycles?.[0]?.month, 2);
+      assert.equal(updated.projectedCycles?.[0]?.startDate.slice(0, 10), '2027-01-12');
     });
     await t.test('rechaza parámetros inválidos y autenticación ausente', async () => {
       for (const query of ['page=0', 'pageSize=101', 'startDate=2026-02-30', 'startDate=2026-10-10&endDate=2026-01-01', 'sortBy=unknown']) assert.equal((await call('expenses', query)).status, 400);

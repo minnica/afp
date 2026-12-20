@@ -7,6 +7,7 @@ import { apiResponse as NextResponse, requireApiUser, apiAccessErrorResponse, re
 import { prisma } from "@/lib/prisma";
 import { cycleCreditSelect } from "@/lib/calculations/cardCredits";
 import { calculateCycleAmount } from "@/lib/calculations/cardCycles";
+import { getCycleDates, startAfterCut } from "@/lib/calculations/cardCycleDates";
 import { getCyclePeriodWarnings } from "@/lib/calculations/cycleDataQuality";
 import { guardCapturedPaymentTotal } from "@/lib/capturePayments";
 
@@ -116,51 +117,6 @@ function groupBy<T, K>(items: T[], getKey: (item: T) => K) {
   return map;
 }
 
-function getDaysInMonth(year: number, monthIndex: number) {
-  return new Date(year, monthIndex + 1, 0).getDate();
-}
-
-function createDate(year: number, monthIndex: number, day: number) {
-  const safeDay = Math.min(day, getDaysInMonth(year, monthIndex));
-
-  // Usamos mediodía UTC para reducir problemas de zona horaria.
-  return new Date(Date.UTC(year, monthIndex, safeDay, 12, 0, 0));
-}
-
-function getCycleDates(year: number, monthIndex: number, cutDay: number, dueDay: number) {
-  const cutDate = createDate(year, monthIndex, cutDay);
-
-  const previousMonthDate = new Date(
-    Date.UTC(year, monthIndex - 1, 1, 12, 0, 0),
-  );
-  const previousCutDate = createDate(
-    previousMonthDate.getUTCFullYear(),
-    previousMonthDate.getUTCMonth(),
-    cutDay,
-  );
-
-  const startDate = new Date(previousCutDate);
-  startDate.setUTCDate(startDate.getUTCDate() + 1);
-
-  let dueDate = createDate(year, monthIndex, dueDay);
-
-  // Si el día límite cae antes o igual que el corte, entonces corresponde al siguiente mes.
-  if (dueDate <= cutDate) {
-    const nextMonthDate = new Date(Date.UTC(year, monthIndex + 1, 1, 12, 0, 0));
-    dueDate = createDate(
-      nextMonthDate.getUTCFullYear(),
-      nextMonthDate.getUTCMonth(),
-      dueDay,
-    );
-  }
-
-  return {
-    startDate,
-    cutDate,
-    dueDate,
-  };
-}
-
 function getTargetMonths() {
   const year = new Date(mexicoDayNumber()).getUTCFullYear();
 
@@ -174,12 +130,6 @@ function getTargetMonths() {
 function adjacentCycleMonth(year: number, month: number, offset: -1 | 1) {
   const index = year * 12 + month - 1 + offset;
   return { year: Math.floor(index / 12), month: index % 12 + 1 };
-}
-
-function startAfterCut(cutDate: Date) {
-  const start = new Date(`${cutDate.toISOString().slice(0, 10)}T12:00:00.000Z`);
-  start.setUTCDate(start.getUTCDate() + 1);
-  return start;
 }
 
 type CyclePeriod = Prisma.CardCycleGetPayload<{ select: {
