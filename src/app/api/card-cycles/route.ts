@@ -7,7 +7,7 @@ import { apiResponse as NextResponse, requireApiUser, apiAccessErrorResponse, re
 import { prisma } from "@/lib/prisma";
 import { cycleCreditSelect } from "@/lib/calculations/cardCredits";
 import { calculateCycleAmount } from "@/lib/calculations/cardCycles";
-import { getCycleDates, startAfterCut } from "@/lib/calculations/cardCycleDates";
+import { getCycleDates, projectCardCycles, startAfterCut } from "@/lib/calculations/cardCycleDates";
 import { getCyclePeriodWarnings } from "@/lib/calculations/cycleDataQuality";
 import { guardCapturedPaymentTotal } from "@/lib/capturePayments";
 
@@ -117,14 +117,37 @@ function groupBy<T, K>(items: T[], getKey: (item: T) => K) {
   return map;
 }
 
-function getTargetMonths() {
-  const year = new Date(mexicoDayNumber()).getUTCFullYear();
+function generationYears(now: Date) {
+  const day = new Date(mexicoDayNumber(now));
+  const year = day.getUTCFullYear();
+  // El período que corta en enero ya puede estar en curso en diciembre.
+  return day.getUTCMonth() === 11 ? [year, year + 1] : [year];
+}
 
-  return Array.from({ length: 12 }, (_, monthIndex) => ({
-    month: monthIndex + 1,
-    year,
-    monthIndex,
-  }));
+// La preparación automática solo agrega cortes pendientes. No reconstruye
+// meses vencidos ni modifica fechas, estados de cuenta o pagos guardados.
+async function ensureUpcomingCycles(userId: string, now: Date) {
+  const years = generationYears(now);
+  return prisma.$transaction(async tx => {
+    // Mismo bloqueo que al confirmar un corte. El orden evita que dos
+    // pestañas bloqueen las mismas tarjetas en secuencias distintas.
+    const cards = await tx.$queryRaw<{ id: string; name: string; usualCutDay: number; usualDueDay: number }[]>`
+      SELECT id, name, "usualCutDay", "usualDueDay" FROM cards
+      WHERE "userId" = ${userId} ORDER BY id FOR UPDATE`;
+    if (!cards.length) return 0;
+    const stored = await tx.cardCycle.findMany({
+      where: { userId, OR: [{ year: { in: years } }, { year: years[0]! - 1, month: 12 }] },
+      select: { cardId: true, month: true, year: true, cutDate: true },
+    });
+    const missing = years.flatMap(year => projectCardCycles(cards, stored, year, now));
+    if (!missing.length) return 0;
+    const created = await tx.cardCycle.createMany({
+      data: missing.map(({ cardId, year, month, startDate, cutDate, dueDate }) =>
+        ({ userId, cardId, year, month, startDate, cutDate, dueDate })),
+      skipDuplicates: true,
+    });
+    return created.count;
+  });
 }
 
 function adjacentCycleMonth(year: number, month: number, offset: -1 | 1) {
@@ -251,11 +274,18 @@ export async function POST(request: Request) {
     const body = readFinancialInput(await request.json());
     await requireOwnedReferences(prisma, userId, body, []);
 
+    const now = new Date();
+    if (body.action === "ENSURE_CYCLES") {
+      const createdCount = await ensureUpcomingCycles(userId, now);
+      return NextResponse.json({ ok: true, createdCount });
+    }
+
     const cards = await prisma.card.findMany({
       where: { userId },
     });
 
-    const targetMonths = getTargetMonths();
+    const targetMonths = generationYears(now).flatMap(year =>
+      Array.from({ length: 12 }, (_, monthIndex) => ({ year, monthIndex, month: monthIndex + 1 })));
 
     for (const card of cards) {
       await prisma.$transaction(async tx => {

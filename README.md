@@ -386,6 +386,10 @@ Las recargas tras guardar, editar, borrar o sincronizar pendientes usan los filt
 
 ### Ventanas e historial de Gastos, Dashboard y Ciclos · A13
 
+Al abrir la web, cambiar de mes en México o registrar una tarjeta, AFP prepara los ciclos que falten con corte desde hoy hasta diciembre del año en curso. **En diciembre también prepara los doce meses del año siguiente**. Así, las compras posteriores al último corte del año ya cuentan en «Consumo mínimo» para el ciclo de enero, aunque el pago de diciembre siga pendiente. Si la primera apertura ocurre en enero, también se toma en cuenta el último corte de diciembre.
+
+La cabecera y Tarjetas comparten la petición autenticada `POST /api/card-cycles` con la acción `ENSURE_CYCLES`. Esta operación conserva los registros existentes y omite cortes vencidos. La fecha del servidor en México determina los años que se preparan. Cambiar el año del Dashboard solo consulta datos. [Prueba del cambio de año](artifacts/consumo-cambio-anual-2026-12-20/README.md).
+
 En todas las secciones del menú, **Avisos importantes** y **Consumo mínimo** permanecen visibles en la cabecera al desplazarse. En escritorio aparecen como botones con texto y en móvil como iconos. El contador indica los avisos visibles. En el Dashboard, **Pagos de tarjetas** aparece primero y conserva el mes y la posición en la tabla al cerrar cualquiera de las ventanas. [Pruebas y capturas de la cabecera](artifacts/dashboard-cabecera-2026-12-20/README.md).
 
 En **Dashboard → Pagos de tarjetas**, las flechas permiten avanzar de diciembre a enero del año siguiente y retroceder. El selector muestra los meses del año elegido, del anterior y del siguiente. En escritorio también se puede pulsar una pestaña del año visible. «Mes actual» vuelve al período vigente en México. El total y las dos quincenas agrupan tarjetas por **mes de corte**, aunque el límite de pago caiga en el mes siguiente.

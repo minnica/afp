@@ -4,6 +4,7 @@ import { localLogoutRunning } from "@/lib/logout";
 import { uiFetch as apiFetch } from "@/lib/uiClient";
 
 import { useNoticeDismissals } from "@/hooks/use-notice-dismissals";
+import { ensureCardCycles } from "@/lib/ensureCardCycles";
 import { navItems } from "@/lib/navigation";
 import { getNoticeMonth, partitionNotices } from "@/lib/noticeDismissals";
 import { supabase } from "@/lib/supabase";
@@ -91,6 +92,8 @@ function useDashboardState() {
           const errorMode = options.silent || (pathname !== "/dashboard" && pathname !== "/analisis") ? "inline" : "dialog";
           await ensureUserSetup(session.user, { errorMode });
           if (request.controller.signal.aborted) return;
+          const cycleError = await ensureCardCycles(userId);
+          if (request.controller.signal.aborted) return;
           const requestDate = new Date();
           const params = new URLSearchParams({ userId, clientDate: todayInMexico(requestDate) });
           if (mode !== "summary") params.set("year", String(analysisYear));
@@ -99,7 +102,7 @@ function useDashboardState() {
             const summary = await response.json();
             if (!response.ok) throw new Error(summary.error || "No se pudo cargar la información.");
             if (!request.controller.signal.aborted) {
-              setState(previous => ({ ...previous, dashboard: sameUser ? previous.dashboard : null, summary, userId, isLoading: false, error: "" }));
+              setState(previous => ({ ...previous, dashboard: sameUser ? previous.dashboard : null, summary, userId, isLoading: false, error: cycleError }));
               setToday(requestDate);
             }
           } else {
@@ -108,7 +111,7 @@ function useDashboardState() {
             if (!response.ok) throw new Error(dashboard.error || "No se pudo cargar la información.");
             if (!request.controller.signal.aborted) {
               fullYearRef.current = analysisYear;
-              setState({ dashboard, summary: dashboard, userId, isLoading: false, error: "" });
+              setState({ dashboard, summary: dashboard, userId, isLoading: false, error: cycleError });
               setToday(requestDate);
             }
           }

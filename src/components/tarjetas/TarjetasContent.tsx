@@ -1,5 +1,6 @@
 "use client";
 import { HistoryYear } from "@/components/ui/history-year";
+import { ensureCardCycles } from "@/lib/ensureCardCycles";
 import { mexicoDayNumber } from "@/lib/financialDates";
 import AutomaticRecordingLink from "@/components/configuracion/AutomaticRecordingLink";
 import type { CreateError, Cycle, Card as FinancialCard } from "@/lib/uiTypes";
@@ -166,6 +167,7 @@ export default function TarjetasContent() {
         setUser(session.user);
 
         await ensureUserSetup(session.user);
+        setError(await ensureCardCycles(session.user.id));
 
         await Promise.all([loadCards(session.user.id), loadCycles(session.user.id)]);
       } catch (err) {
@@ -198,7 +200,10 @@ export default function TarjetasContent() {
       setUsualCutDay("");
       setUsualDueDay("");
       setNotes("");
-      await Promise.all([loadCards(user.id, { mutationCompleted: true }), loadCycles(user.id, { mutationCompleted: true })]);
+      const cycleError = await ensureCardCycles(user.id, true);
+      setError(cycleError);
+      await Promise.all([loadCards(user.id, { mutationCompleted: true }), loadCycles(user.id, { mutationCompleted: true }),
+        refreshDashboard({ force: true, silent: true })]);
       toast.success("Tarjeta guardada exitosamente.");
       return true;
     } catch (err) {

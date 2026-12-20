@@ -6,6 +6,10 @@ Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0
 
 ## 2026-12-20
 
+### Consumo mínimo entre diciembre y enero
+
+La web prepara automáticamente los ciclos faltantes con corte desde hoy. En diciembre incluye todo el año siguiente para que «Consumo mínimo» encuentre el período en curso después del último corte del año. La operación respeta los ciclos existentes y se puede repetir. Cambio local sin migraciones. [Pruebas con PostgreSQL y capturas](../artifacts/consumo-cambio-anual-2026-12-20/README.md).
+
 ### Cabecera fija en todas las secciones de escritorio
 
 Se ampliaron los dos accesos del Dashboard a todas las páginas del menú. Dashboard y Análisis reutilizan los datos anuales. El resto consulta el resumen de avisos y consumo, con las preferencias de avisos ocultos del mes. [Verificación de la cabecera](../artifacts/dashboard-cabecera-2026-12-20/README.md).

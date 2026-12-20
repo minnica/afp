@@ -55,7 +55,7 @@ export type FinancialResponse<K extends FinancialResource> = z.output<(typeof fi
 const ok = z.object({ ok: z.literal(true) });
 export const financialWriteSchemas = {
   cards: z.object({ card: cardResponseSchema }),
-  'card-cycles': z.union([z.object({ cycle: cycleResponseSchema }), ok.extend({ cycles: z.array(cycleResponseSchema) })]),
+  'card-cycles': z.union([z.object({ cycle: cycleResponseSchema }), ok.extend({ cycles: z.array(cycleResponseSchema) }), ok.extend({ createdCount: z.number().int().nonnegative() })]),
   expenses: z.object({ expense: expenseResponseSchema, alreadyConfirmed: z.boolean().optional() }),
   incomes: z.object({ income: incomeResponseSchema }),
   subscriptions: z.object({ subscription: subscriptionResponseSchema }),
