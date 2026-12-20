@@ -23,9 +23,9 @@ export default function AppHeader({ disabled = false, onNavigate, className, ...
     >
       {mobile ? <MobileNavigationSheet disabled={disabled} onNavigate={onNavigate} /> : <SidebarTrigger />}
       <div className="min-w-0">
-        <h1 className="truncate text-sm font-medium">{title}</h1>
+        <h1 className="text-sm font-medium max-md:truncate md:leading-tight">{title}</h1>
       </div>
-      {mobile || pathname === "/dashboard" ? <AppHeaderActions disabled={disabled} /> : null}
+      <AppHeaderActions disabled={disabled} />
     </header>
   )
 }

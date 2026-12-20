@@ -3,7 +3,6 @@ import { localLogoutRunning } from "@/lib/logout";
 
 import { uiFetch as apiFetch } from "@/lib/uiClient";
 
-import { useIsMobile } from "@/hooks/use-mobile";
 import { useNoticeDismissals } from "@/hooks/use-notice-dismissals";
 import { navItems } from "@/lib/navigation";
 import { getNoticeMonth, partitionNotices } from "@/lib/noticeDismissals";
@@ -26,7 +25,7 @@ const initialState: DashboardState = { dashboard: null, summary: null, userId: n
 function useDashboardState() {
   const pathname = usePathname();
   const router = useRouter();
-  const mobile = useIsMobile();
+  const isAppRoute = appRoutes.has(pathname);
   const [state, setState] = useState(initialState);
   const [today, setToday] = useState(() => new Date());
   const financialDate = new Date(mexicoDayNumber(today));
@@ -55,7 +54,7 @@ function useDashboardState() {
   const noticePreferences = useNoticeDismissals({
     userId: state.userId,
     month: getNoticeMonth(today),
-    enabled: appRoutes.has(pathname) && (mobile || pathname === "/dashboard" || pathname === "/analisis"),
+    enabled: isAppRoute,
   });
   const notices = partitionNotices(state.summary?.importantNotices || [], noticePreferences.entries, noticePreferences.month);
 
@@ -130,17 +129,17 @@ function useDashboardState() {
   }, [router, pathname, analysisYear]);
 
   useEffect(() => {
-    if (!appRoutes.has(pathname) || (!mobile && pathname !== "/dashboard" && pathname !== "/analisis")) return;
+    if (!isAppRoute) return;
     const nextDay = nextMexicoMidnight();
     const timer = window.setTimeout(() => {
       setToday(new Date());
       refresh({ silent: true });
     }, nextDay.getTime() - Date.now() + 100);
     return () => window.clearTimeout(timer);
-  }, [pathname, mobile, today, refresh]);
+  }, [isAppRoute, today, refresh]);
 
   useEffect(() => {
-    if (!appRoutes.has(pathname) || (!mobile && pathname !== "/dashboard" && pathname !== "/analisis")) return;
+    if (!isAppRoute) return;
     if (loadedRouteRef.current !== `${pathname}:${analysisYear}`) {
       generationRef.current += 1;
       requestRef.current?.controller.abort();
@@ -157,7 +156,7 @@ function useDashboardState() {
       window.removeEventListener("online", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [pathname, mobile, refresh, analysisYear]);
+  }, [isAppRoute, pathname, refresh, analysisYear]);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {

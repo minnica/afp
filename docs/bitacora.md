@@ -6,6 +6,10 @@ Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0
 
 ## 2026-12-20
 
+### Cabecera fija en todas las secciones de escritorio
+
+Se ampliaron los dos accesos del Dashboard a todas las páginas del menú. Dashboard y Análisis reutilizan los datos anuales. El resto consulta el resumen de avisos y consumo, con las preferencias de avisos ocultos del mes. [Verificación de la cabecera](../artifacts/dashboard-cabecera-2026-12-20/README.md).
+
 ### Accesos fijos en el Dashboard
 
 En escritorio, «Pagos de tarjetas» queda al inicio del Dashboard. La cabecera mantiene a la vista el contador de avisos y los botones para consultar «Avisos importantes» y «Consumo mínimo». Ambos reutilizan las ventanas de la cabecera móvil y conservan el mes y la posición al cerrarlas. Cambio local de interfaz, sin migraciones. [Pruebas y capturas](../artifacts/dashboard-cabecera-2026-12-20/README.md).

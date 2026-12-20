@@ -20,7 +20,7 @@ La app utiliza saldos capturados por el usuario y movimientos registrados en AFP
 
 ## Capabilities and Constraints
 
-El Dashboard abre con «Pagos de tarjetas». En escritorio, «Avisos importantes» y «Consumo mínimo» se consultan desde dos botones fijos en la cabecera.
+El Dashboard abre con «Pagos de tarjetas». Todas las secciones del menú permiten consultar «Avisos importantes» y «Consumo mínimo» desde la cabecera fija. En escritorio los botones muestran el texto junto al icono.
 
 Los pagos se consultan por mes de corte, incluso después de diciembre. Para los períodos futuros sin ciclo guardado, AFP estima fechas e importes a partir de los días habituales de la tarjeta, los cargos registrados, las compras a meses y las suscripciones. Los identifica como «Proyectado» y conserva los avisos y el consumo mínimo del día actual de México.
 
