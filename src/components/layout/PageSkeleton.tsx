@@ -132,29 +132,18 @@ export default function PageSkeleton({ variant = "form-table", mobileCards = fal
   if (variant === "dashboard") {
     return (
       <main>
-        <section className="mx-auto flex w-full max-w-full flex-col px-4 py-8">
-          <div className="space-y-6">
-            <Card className="hidden rounded-2xl border-border bg-card md:flex">
-              <CardHeader>
-                <Skeleton className="mx-auto h-5 w-40" />
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <Skeleton className="h-16 w-full rounded-xl" />
-                <Skeleton className="h-16 w-full rounded-xl" />
-              </CardContent>
-            </Card>
-            <Card className="rounded-2xl border-border bg-card">
-              <CardHeader>
-                <Skeleton className="mx-auto h-5 w-44" />
-              </CardHeader>
-              <CardContent>
-                <FilterSkeleton />
-                <div className="mt-6">
-                  <TableSkeleton rows={5} />
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+        <section className="mx-auto flex w-full max-w-full flex-col px-4 py-8 md:pt-4">
+          <Card className="rounded-2xl border-border bg-card">
+            <CardHeader>
+              <Skeleton className="mx-auto h-5 w-44" />
+            </CardHeader>
+            <CardContent>
+              <FilterSkeleton />
+              <div className="mt-6">
+                <TableSkeleton rows={5} />
+              </div>
+            </CardContent>
+          </Card>
         </section>
       </main>
     );

@@ -27,14 +27,15 @@ export function HeaderDialog({ title, contentTitle = title, description, icon, c
           type="button"
           variant="ghost"
           size="icon-lg"
-          className="relative size-11"
+          className="relative size-11 md:h-9 md:w-auto md:gap-1.5 md:border-border md:bg-card md:px-2 md:hover:bg-accent lg:gap-2 lg:px-3 lg:text-sm"
           aria-label={count > 0 ? `${title}: ${count} aviso${count === 1 ? "" : "s"}` : title}
           title={title}
           disabled={disabled}
         >
           <HugeiconsIcon icon={icon} data-icon="inline-start" aria-hidden="true" />
+          <span className="hidden md:inline">{title}</span>
           {count > 0 ? (
-            <Badge className="absolute top-0 right-0 min-w-4 px-1" aria-hidden="true">
+            <Badge className="absolute top-0 right-0 min-w-4 px-1 md:static md:min-w-5 md:tabular-nums" aria-hidden="true">
               {count > 99 ? "99+" : count}
             </Badge>
           ) : null}
@@ -43,7 +44,7 @@ export function HeaderDialog({ title, contentTitle = title, description, icon, c
       <DialogContent
         data-header-dialog
         showCloseButton={false}
-        className="flex max-h-[90svh] max-w-[calc(100%-1rem)] flex-col overflow-hidden sm:max-w-lg"
+        className="flex max-h-[90svh] max-w-[calc(100%-1rem)] flex-col overflow-hidden sm:max-w-lg md:max-w-xl"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           titleRef.current?.focus({ preventScroll: true });

@@ -17,6 +17,7 @@ import { Progress } from "@/components/ui/progress";
 import { BreakdownDialogContent } from "@/components/ui/responsive-breakdown";
 import { ResponsiveSelect } from "@/components/ui/responsive-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { formatPaymentDeadline } from "@/lib/cardPaymentPresentation";
 import { formatUsageCutDate, sortUsageByCutDate, usageHistoryOptions, usageHistoryPeriod } from "@/lib/cardUsagePresentation";
 import { formatMoney } from "@/lib/dashboardPresentation";
@@ -201,6 +202,7 @@ export default function CardUsageWaiverProgress({
   historyPeriod: controlledPeriod, onHistoryPeriodChange,
 }: { currentItems?: Usage[]; historyItems?: RegularUsage[]; today: Date; inDialog?: boolean; externalTabs?: boolean; historyPeriod?: string; onHistoryPeriodChange?: (period: string) => void }) {
   const breakdownTriggerRef = useRef<HTMLElement | null>(null);
+  const mobile = useIsMobile();
   const [selectedItem, setSelectedItem] = useState<Usage | null>(null);
   const [localPeriod, setLocalPeriod] = useState("");
   const historyPeriod = controlledPeriod ?? localPeriod;
@@ -218,8 +220,9 @@ export default function CardUsageWaiverProgress({
     breakdownTriggerRef.current = trigger;
     setSelectedItem(item);
   };
-  const listProps = { today, onBreakdown, compact: inDialog };
-  const CurrentList = inDialog ? MobileCurrentUsageList : UsageList;
+  const compact = inDialog && mobile;
+  const listProps = { today, onBreakdown, compact };
+  const CurrentList = compact ? MobileCurrentUsageList : UsageList;
   const panels = (
     <>
       <TabsContent value="current" className="flex min-w-0 flex-col gap-3 data-[state=inactive]:hidden">

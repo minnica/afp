@@ -58,7 +58,7 @@ export default function AppHeaderActions({ disabled = false }: { disabled?: bool
   };
 
   return (
-    <div data-slot="app-header-actions" className="ml-auto flex shrink-0 items-center gap-1">
+    <div data-slot="app-header-actions" className="ml-auto flex shrink-0 items-center gap-1 md:gap-2">
       <HeaderDialog
         title="Avisos importantes"
         contentTitle={noticeView === "hidden" ? "Ocultos este mes" : "Avisos importantes"}
@@ -82,7 +82,7 @@ export default function AppHeaderActions({ disabled = false }: { disabled?: bool
       <Tabs value={usageView} onValueChange={onUsageViewChange} className="gap-0">
         <HeaderDialog
           title="Consumo mínimo"
-          description="Consulta tus metas de consumo y la próxima renovación de Cajita Turbo. Toca una tarjeta para ver su desglose."
+          description="Consulta tus metas de consumo y la próxima renovación de Cajita Turbo. Selecciona una tarjeta para ver su desglose."
           icon={Target02Icon}
           disabled={disabled}
           onOpenChange={onUsageOpenChange}

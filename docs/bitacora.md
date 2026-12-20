@@ -6,6 +6,10 @@ Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0
 
 ## 2026-12-20
 
+### Accesos fijos en el Dashboard
+
+En escritorio, «Pagos de tarjetas» queda al inicio del Dashboard. La cabecera mantiene a la vista el contador de avisos y los botones para consultar «Avisos importantes» y «Consumo mínimo». Ambos reutilizan las ventanas de la cabecera móvil y conservan el mes y la posición al cerrarlas. Cambio local de interfaz, sin migraciones. [Pruebas y capturas](../artifacts/dashboard-cabecera-2026-12-20/README.md).
+
 ### Pagos de tarjetas después de diciembre
 
 El Dashboard permite cruzar de año desde «Pagos de tarjetas» y volver al mes actual. Las tarjetas sin ciclo futuro guardado muestran fechas y pagos proyectados con el mismo cálculo de cargos que los ciclos existentes. Se conserva el mes de corte como criterio para los totales y se mantiene la consulta sin escrituras. Cambio local, sin migraciones. [Pruebas y capturas](../artifacts/dashboard-pagos-2026-12-20/README.md).

@@ -25,7 +25,7 @@ export default function AppHeader({ disabled = false, onNavigate, className, ...
       <div className="min-w-0">
         <h1 className="truncate text-sm font-medium">{title}</h1>
       </div>
-      {mobile ? <AppHeaderActions disabled={disabled} /> : null}
+      {mobile || pathname === "/dashboard" ? <AppHeaderActions disabled={disabled} /> : null}
     </header>
   )
 }

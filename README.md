@@ -32,7 +32,7 @@ Las páginas muestran primero su contenido normal. Los formularios de creación 
 
 | Ruta | Función |
 | --- | --- |
-| `/dashboard` | Avisos importantes, consumo mínimo y pagos de tarjetas por mes de corte, con proyecciones futuras |
+| `/dashboard` | Pagos de tarjetas por mes de corte, proyecciones futuras y accesos fijos a avisos y consumo mínimo |
 | `/mi-dinero` | Cuentas, movimientos, rendimientos, presupuestos y proyección de liquidez |
 | `/gastos` | Gastos en efectivo, crédito o débito; captura sin conexión y cobros de suscripciones |
 | `/registro-automatico` | Revisión de avisos, ingresos, gastos, pagos, devoluciones, transferencias y retiros; ajustes del teléfono y reglas |
@@ -385,6 +385,8 @@ Al confirmar un cobro con tarjeta, se revisan gastos capturados sin suscripción
 Las recargas tras guardar, editar, borrar o sincronizar pendientes usan los filtros vigentes al terminar la operación; una recarga forzada sustituye también otra lectura de la misma URL. La carga inicial y su respaldo offline solo aportan filas a su selección original y no sustituyen una consulta posterior. Salir de la pantalla cancela las lecturas y la carga inicial. La API y las garantías de escritura se conservan. [Regresiones A09](tests/expense-reader.test.ts).
 
 ### Ventanas e historial de Gastos, Dashboard y Ciclos · A13
+
+En escritorio, **Pagos de tarjetas** aparece al inicio del Dashboard. Los botones **Avisos importantes** y **Consumo mínimo** permanecen visibles en la cabecera al desplazarse. El primero muestra cuántos avisos hay visibles. Al cerrar cualquiera de las dos ventanas se conservan el mes seleccionado y la posición en la tabla. En móvil se mantienen los accesos por icono. [Capturas del Dashboard](artifacts/dashboard-cabecera-2026-12-20/README.md).
 
 En **Dashboard → Pagos de tarjetas**, las flechas permiten avanzar de diciembre a enero del año siguiente y retroceder. El selector muestra los meses del año elegido, del anterior y del siguiente. En escritorio también se puede pulsar una pestaña del año visible. «Mes actual» vuelve al período vigente en México. El total y las dos quincenas agrupan tarjetas por **mes de corte**, aunque el límite de pago caiga en el mes siguiente.
 

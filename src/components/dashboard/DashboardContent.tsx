@@ -1,10 +1,8 @@
 "use client";
 import type { Dashboard } from "@/lib/uiTypes";
 import CyclePeriodHelp from "@/components/dashboard/CyclePeriodHelp";
-import { CardUsageWaiverProgress } from "@/components/dashboard/DashboardPanels";
 import { Button } from "@/components/ui/button";
 import { useDashboard } from "@/components/dashboard/DashboardProvider";
-import ImportantNotices from "@/components/dashboard/ImportantNotices";
 import PageSkeleton from "@/components/layout/PageSkeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -183,7 +181,7 @@ function PaymentPeriodPicker({ period, current, onChange }: {
 }
 
 export default function DashboardContent() {
-  const { dashboard, summary, isLoading, error, today: now, usageHistoryPeriod, setUsageHistoryPeriod,
+  const { dashboard, summary, isLoading, error, today: now,
     analysisYear, currentPeriod, paymentPeriod, setPaymentPeriod } = useDashboard();
   const mobile = useIsMobile();
   const monthIndex = paymentPeriod % 12;
@@ -192,7 +190,6 @@ export default function DashboardContent() {
   const selected = [...cycles, ...(dashboard?.projectedCycles ?? [])]
     .filter(cycle => cycle.year === analysisYear && cycle.month === monthIndex + 1)
     .sort((a, b) => Date.parse(a.dueDate) - Date.parse(b.dueDate));
-  const hasCardUsageWaivers = Boolean(summary?.cardUsageWaiversCurrent.length || summary?.cardUsageWaiverHistory.length);
   const picker = <PaymentPeriodPicker period={paymentPeriod} current={currentPeriod} onChange={setPaymentPeriod} />;
   const payments = isLoading ? (
     <p role="status" className="py-10 text-center text-sm text-muted-foreground">Cargando pagos…</p>
@@ -204,73 +201,53 @@ export default function DashboardContent() {
 
   return (
     <main>
-      <section className="mx-auto flex w-full max-w-full flex-col px-4 py-8">
+      <section className="mx-auto flex w-full max-w-full flex-col px-4 py-8 md:pt-4">
         {error ? (
           <Alert variant="destructive" className="mb-6">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
 
-        <div className="flex flex-col gap-6">
-          {!mobile ? (
-            hasCardUsageWaivers ? (
-              <div className="grid gap-6 lg:grid-cols-2">
-                <ImportantNotices />
-                <CardUsageWaiverProgress
-                  currentItems={summary?.cardUsageWaiversCurrent || []}
-                  historyItems={summary?.cardUsageWaiverHistory || []}
-                  today={now}
-                  historyPeriod={usageHistoryPeriod}
-                  onHistoryPeriodChange={setUsageHistoryPeriod}
-                />
+        <Card className="rounded-2xl border-border bg-card">
+          <CardHeader>
+            <div className="flex items-center justify-center gap-1">
+              <CardTitle className="text-lg font-semibold uppercase text-center">
+                Pagos de tarjetas
+              </CardTitle>
+              <CyclePeriodHelp
+                key={paymentPeriod}
+                cycles={cycles}
+                month={monthIndex + 1}
+                year={analysisYear}
+              />
+            </div>
+          </CardHeader>
+
+          <CardContent>
+            {mobile ? (
+              <div className="flex flex-col gap-4">
+                {picker}
+                {payments}
               </div>
             ) : (
-              <ImportantNotices />
-            )
-          ) : null}
-
-          <Card className="rounded-2xl border-border bg-card">
-            <CardHeader>
-              <div className="flex items-center justify-center gap-1">
-                <CardTitle className="text-lg font-semibold uppercase text-center">
-                  Pagos de tarjetas
-                </CardTitle>
-                <CyclePeriodHelp
-                  key={paymentPeriod}
-                  cycles={cycles}
-                  month={monthIndex + 1}
-                  year={analysisYear}
-                />
-              </div>
-            </CardHeader>
-
-            <CardContent>
-              {mobile ? (
-                <div className="flex flex-col gap-4">
+              <Tabs value={String(monthIndex)} onValueChange={value => setPaymentPeriod(analysisYear * 12 + Number(value))} className="gap-5">
+                <div className="flex flex-wrap items-center gap-3">
                   {picker}
-                  {payments}
+                  <TabsList aria-label={`Meses de ${analysisYear}`} className="max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
+                    {MONTH_NAMES.map((name, index) => (
+                      <TabsTrigger key={name} value={String(index)} className="h-6 flex-none">
+                        {name}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
                 </div>
-              ) : (
-                <Tabs value={String(monthIndex)} onValueChange={value => setPaymentPeriod(analysisYear * 12 + Number(value))} className="gap-5">
-                  <div className="flex flex-wrap items-center gap-3">
-                    {picker}
-                    <TabsList aria-label={`Meses de ${analysisYear}`} className="max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
-                      {MONTH_NAMES.map((name, index) => (
-                        <TabsTrigger key={name} value={String(index)} className="h-6 flex-none">
-                          {name}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </div>
-                  {MONTH_NAMES.map((name, index) => (
-                    <TabsContent key={name} value={String(index)}>{index === monthIndex && payments}</TabsContent>
-                  ))}
-                </Tabs>
-              )}
-            </CardContent>
-          </Card>
-
-        </div>
+                {MONTH_NAMES.map((name, index) => (
+                  <TabsContent key={name} value={String(index)}>{index === monthIndex && payments}</TabsContent>
+                ))}
+              </Tabs>
+            )}
+          </CardContent>
+        </Card>
       </section>
     </main>
   );
