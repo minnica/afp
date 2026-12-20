@@ -41,7 +41,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
+import { CalendarPlus, Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -211,6 +211,7 @@ export default function GastosContent() {
   const [cardId, setCardId] = useState("");
   const [debitAccountId, setDebitAccountId] = useState("");
   const [concept, setConcept] = useState("");
+  const conceptRef = useRef<HTMLInputElement>(null);
   const [amount, setAmount] = useState("");
   const [isSharedExpense, setIsSharedExpense] = useState(false);
   const [cashContributionAmount, setCashContributionAmount] = useState("");
@@ -1194,6 +1195,7 @@ export default function GastosContent() {
         <Label htmlFor="concept">Concepto</Label>
         <Input
           id="concept"
+          ref={conceptRef}
           enterKeyHint={compactEntry ? "next" : undefined}
           onKeyDown={(event) => advanceCreateField(event, "amount")}
           aria-invalid={createError?.field === "concept"}
@@ -1654,7 +1656,14 @@ export default function GastosContent() {
           {user && <OfflineExpenseRestore userId={user.id} onRestored={() => refreshPendingOfflineExpenses(user.id)} />}
           {user && <OfflineCaptureConflicts userId={user!.id} pending={pendingOfflineExpenses} disabled={!isOnline || isSyncingOfflineExpenses} onResolved={async () => { await refreshPendingOfflineExpenses(user!.id); await syncPendingExpenses({ silent: true }); }} />}
           <div className={`grid min-w-0 gap-5 ${compactEntry ? "" : "xl:grid-cols-[360px_1fr]"}`}>
-            <ExpenseCreateSurface compact={compactEntry} error={createError} isSaving={isSaving} isOnline={isOnline} onSubmit={createExpense}>
+            <ExpenseCreateSurface
+              compact={compactEntry}
+              dateLabel={!compactEntry && date ? formatExpenseDate(date) : undefined}
+              error={createError}
+              isSaving={isSaving}
+              isOnline={isOnline}
+              onSubmit={createExpense}
+            >
               {({ compact }) => (
                 <>
                   {compact ? createPrimaryFields : createPaymentFields}
@@ -1824,6 +1833,20 @@ export default function GastosContent() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2" aria-label="Paginación del historial">
                     <p className="text-sm text-muted-foreground" role="status">{historyInfo.totalCount} gastos guardados · Total del filtro {formatMoney(historyInfo.total)} · Tu parte {formatMoney(historyInfo.personalTotal)}</p>
+                    {!compactEntry && filterDate && filterDate !== date ? (
+                      <Button
+                        type="button"
+                        variant="action"
+                        disabled={isSaving}
+                        onClick={() => {
+                          setDate(filterDate);
+                          conceptRef.current?.focus();
+                        }}
+                      >
+                        <CalendarPlus aria-hidden="true" />
+                        Usar {formatExpenseDate(filterDate)} en Nuevo gasto
+                      </Button>
+                    ) : null}
                     <div className="flex items-center gap-2 md:hidden">
                       <Button variant="outline" disabled={isExpensesLoading || historyInfo.page <= 1} onClick={() => changeHistoryPage(historyInfo.page - 1)}>Anterior</Button>
                       <span className="text-sm">Página {historyInfo.page} de {historyInfo.pageCount}</span>

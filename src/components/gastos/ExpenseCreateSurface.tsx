@@ -6,11 +6,11 @@ import CreateRecordSurface,{ useCreateDialogMode } from "@/components/ui/create-
 
 export const useExpenseDialogMode = useCreateDialogMode
 
-export default function ExpenseCreateSurface({ isOnline, ...props }: Omit<React.ComponentProps<typeof CreateRecordSurface>, "title" | "saveLabel"> & { isOnline: boolean }) {
+export default function ExpenseCreateSurface({ isOnline, dateLabel, ...props }: Omit<React.ComponentProps<typeof CreateRecordSurface>, "title" | "saveLabel"> & { isOnline: boolean; dateLabel?: string }) {
   return <CreateRecordSurface
     {...props}
     title="Nuevo gasto"
-    saveLabel="Guardar gasto"
+    saveLabel={dateLabel ? `Guardar gasto del ${dateLabel}` : "Guardar gasto"}
     description="Guarda un gasto y continúa con el siguiente."
     errorId="create-expense-error"
     actionSlot="expense-create-action"

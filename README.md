@@ -380,6 +380,8 @@ Al confirmar un cobro con tarjeta, se revisan gastos capturados sin suscripción
 
 ### Lecturas de Gastos
 
+En escritorio, si el día de **Gastos filtrados** difiere de la fecha de **Nuevo gasto**, aparece un botón junto al total del filtro, por ejemplo «Usar 18 dic 2026 en Nuevo gasto». Al pulsarlo se copia solo la fecha y el cursor vuelve a Concepto. Funciona incluso en días sin gastos. Cambiar o quitar filtros conserva lo escrito. El botón de guardado muestra la fecha que se registrará y el formulario la conserva para la siguiente captura. [Ejemplo y pruebas](artifacts/gastos-dia-filtrado-2026-12-20/README.md).
+
 [expenseReader.ts](src/lib/expenseReader.ts) mantiene una lectura vigente por propietario y URL de filtros. Cambiar la selección cancela e invalida la consulta anterior inmediatamente, antes del debounce de 250 ms. Solo la generación vigente puede actualizar filas, meses disponibles, error e indicador de carga, incluso si el transporte termina después de cancelarse. Durante la espera se muestra el esqueleto de resultados.
 
 Las recargas tras guardar, editar, borrar o sincronizar pendientes usan los filtros vigentes al terminar la operación; una recarga forzada sustituye también otra lectura de la misma URL. La carga inicial y su respaldo offline solo aportan filas a su selección original y no sustituyen una consulta posterior. Salir de la pantalla cancela las lecturas y la carga inicial. La API y las garantías de escritura se conservan. [Regresiones A09](tests/expense-reader.test.ts).

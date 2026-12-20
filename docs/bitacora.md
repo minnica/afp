@@ -6,6 +6,10 @@ Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0
 
 ## 2026-12-20
 
+### Usar el día filtrado en Nuevo gasto
+
+En escritorio se puede copiar el día de «Gastos filtrados» al formulario sin perder los datos escritos. El botón de guardado muestra la fecha del gasto. Cambio local de interfaz, sin migraciones. [Capturas y pruebas con datos ficticios](../artifacts/gastos-dia-filtrado-2026-12-20/README.md).
+
 ### Consumo mínimo entre diciembre y enero
 
 La web prepara automáticamente los ciclos faltantes con corte desde hoy. En diciembre incluye todo el año siguiente para que «Consumo mínimo» encuentre el período en curso después del último corte del año. La operación respeta los ciclos existentes y se puede repetir. Cambio local sin migraciones. [Pruebas con PostgreSQL y capturas](../artifacts/consumo-cambio-anual-2026-12-20/README.md).
