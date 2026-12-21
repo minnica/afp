@@ -57,7 +57,8 @@ function DatePicker({
     ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
     : undefined
 
-  if (useNativePicker) {
+  // El selector nativo no permite marcar los días revisados.
+  if (useNativePicker && !dayMarker) {
     return (
       <div className={cn("flex w-full min-w-0 items-center gap-1", className)}>
         <Input
@@ -102,6 +103,7 @@ function DatePicker({
           aria-label={selectedDate ? `${ariaLabel}: ${format(selectedDate, "PPP", { locale: es })}` : ariaLabel}
           className={cn(
             "h-7 w-full justify-between border-input bg-input/20 px-2 text-left text-sm font-normal tabular-nums md:text-xs dark:bg-input/30",
+            dayMarker && "max-md:h-11 max-md:px-3 max-md:text-base",
             className,
           )}
         >
@@ -113,6 +115,7 @@ function DatePicker({
       </PopoverTrigger>
       <PopoverContent align="start" collisionPadding={16} className="w-auto max-w-[calc(100vw-2rem)] gap-0 p-0">
         <Calendar
+          className={dayMarker ? "max-md:[--cell-size:min(2.75rem,calc((100vw_-_4rem)/7))] max-md:[&_button]:text-base" : undefined}
           mode="single"
           required
           selected={selectedDate}

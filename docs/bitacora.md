@@ -6,6 +6,10 @@ Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0
 
 ## 2026-12-20
 
+### Orden táctil y revisión de gastos entre dispositivos
+
+La web móvil permite ordenar compras desde las tarjetas del día, marcarlo como completo y reabrirlo. El calendario muestra los días revisados. La misma cuenta comparte el orden y las marcas entre teléfono y escritorio con reintentos al recuperar la conexión. La migración `20261220010000_expense_day_reviews` guarda las revisiones y reabre las fechas afectadas por altas, bajas o traslados de compras. Cambio verificado en bases locales desechables, pendiente de aplicar y publicar en producción. [Capturas y verificación](../artifacts/gastos-movil-sincronizado-2026-12-20/README.md).
+
 ### Orden de compras y días completos en escritorio
 
 Se puede arrastrar y soltar las compras directamente en la tabla diaria o usar el teclado. El calendario del filtro señala los días marcados como completos, incluidos los días sin compras. Se conserva el orden elegido en la primera versión. Los identificadores y las fechas se guardan por cuenta en el navegador. Cambio local sin migraciones. [Capturas y verificación](../artifacts/gastos-orden-dia-2026-12-20/README.md).

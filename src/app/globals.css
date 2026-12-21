@@ -430,6 +430,16 @@ body:has([data-slot="record-create-panel"]) [data-sonner-toaster][data-y-positio
   overflow-wrap: anywhere;
 }
 
+.daily-expenses [data-dragging="true"] {
+  position: relative;
+  z-index: 10;
+  background: var(--card);
+  box-shadow: 0 0 0 2px var(--action), 0 10px 28px rgb(0 0 0 / 25%);
+}
+
+.daily-expenses [data-insert="before"] { box-shadow: 0 -3px var(--action); }
+.daily-expenses [data-insert="after"] { box-shadow: 0 3px var(--action); }
+
 /* Un campo reúne los filtros de gastos y conserva controles táctiles accesibles. */
 .expense-filter-combobox {
   min-height: 1.75rem;

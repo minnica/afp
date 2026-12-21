@@ -2,6 +2,7 @@
 import type { ExpenseRow } from "@/lib/uiTypes";
 
 import CaptureStatus from "@/components/gastos/CaptureStatus";
+import { ExpenseDragHandle } from "./ExpenseDragHandle";
 
 import { Delete02Icon, PencilEdit01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -26,7 +27,17 @@ function dayLabel(date: string) {
   return format(new Date(year!, month! - 1, day!), "EEEE, d MMM yyyy", { locale: es });
 }
 
-export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete }: { expenses: ExpenseRow[]; isOnline: boolean; onEdit: (expense: ExpenseRow) => void; onDelete: (expense: ExpenseRow) => void }) {
+type Props = {
+  expenses: ExpenseRow[];
+  isOnline: boolean;
+  onEdit: (expense: ExpenseRow) => void;
+  onDelete: (expense: ExpenseRow) => void;
+  onMove?: (from: number, to: number) => void;
+  positions?: ReadonlyMap<string, number>;
+  completedDays?: ReadonlySet<string>;
+};
+
+export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete, onMove, positions, completedDays }: Props) {
   const [visibleDays, setVisibleDays] = useState(DAYS_PER_BATCH);
   const days = useMemo(() => {
     const groups = new Map<string, { date: string; expenses: ExpenseRow[]; cents: number; contributionCents: number; pending: number }>();
@@ -69,6 +80,7 @@ export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete
           <CardHeader className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
               <CardTitle><h3 id={`expense-day-${day.date}`} className="capitalize">{dayLabel(day.date)}</h3></CardTitle>
+              {days.length > 1 && completedDays?.has(day.date) && <Badge variant="success">Día completo</Badge>}
               <CardDescription>
                 {day.expenses.length} {day.expenses.length === 1 ? "gasto" : "gastos"}
                 {day.pending ? ` · incluye ${day.pending} ${day.pending === 1 ? "pendiente" : "pendientes"}` : ""}
@@ -85,7 +97,12 @@ export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete
               {day.expenses.map((expense, index) => (
                 <Fragment key={expense.id}>
                   {index > 0 ? <ItemSeparator className="my-2" /> : null}
-                  <Item role="listitem" className="min-w-0 px-0 py-2">
+                  <Item role="listitem" className="min-w-0 flex-nowrap gap-1 px-0 py-2"
+                    data-movable-expense={onMove && !expense._offlineStatus ? expense.id : undefined}>
+                    {onMove && !expense._offlineStatus && (
+                      <ExpenseDragHandle concept={expense.concept} index={index - day.pending}
+                        count={day.expenses.length - day.pending} onMove={onMove} />
+                    )}
                     <ItemContent className="min-w-0 gap-2">
                       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                         <p className="min-w-0 flex-1 basis-32 break-words text-base font-medium">{expense.concept}</p>
@@ -93,6 +110,8 @@ export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete
                       </div>
                       <div className="flex min-w-0 items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                          {!onMove && positions?.has(expense.id) && <Badge variant="outline">#{positions.get(expense.id)}</Badge>}
+                          {positions?.size && !positions.has(expense.id) && !expense._offlineStatus ? <Badge variant="outline">Por ubicar</Badge> : null}
                           {expense.category?.name ? <Badge variant="secondary">{expense.category.name}</Badge> : null}
                           <CaptureStatus record={expense} />
                           <span className="break-words text-sm text-muted-foreground">

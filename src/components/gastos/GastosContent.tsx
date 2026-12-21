@@ -22,6 +22,7 @@ import { uiFetch as apiFetch } from "@/lib/uiClient";
 
 import { useCreationDraft } from "@/hooks/use-creation-draft";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useExpenseDaySync } from "@/hooks/use-expense-day-sync";
 
 import DailyExpenseCards,{ DailyExpenseCardsSkeleton } from "@/components/gastos/DailyExpenseCards";
 import ExpenseCreateSurface,{ useExpenseDialogMode } from "@/components/gastos/ExpenseCreateSurface";
@@ -222,6 +223,7 @@ export default function GastosContent() {
   const [notes, setNotes] = useState("");
 
   const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const reviewSyncPending = useExpenseDaySync(isCheckingSession ? undefined : user?.id);
   const [isExpensesLoading, setIsExpensesLoading] = useState(false);
   const [hasExpenseSnapshot, setHasExpenseSnapshot] = useState(false);
   const showExpensesSkeleton = isExpensesLoading && (compactEntry || !hasExpenseSnapshot);
@@ -1024,12 +1026,18 @@ export default function GastosContent() {
   const savedRows = useMemo(() => expenses.filter(doesExpenseMatchFilters), [expenses, doesExpenseMatchFilters]);
   const dayTable = useExpenseDayOrder({
     userId: user?.id,
-    day: mobileNavigation || !hasExpenseSnapshot ? "" : filterDate,
+    mobile: mobileNavigation,
+    day: hasExpenseSnapshot ? filterDate : "",
     rows: savedRows,
-    defaultSort: historySorting[0]?.id === "date" && historySorting[0].desc,
-    filtered: !!(filterCategoryId || filterCardId || filterConcept.trim() || filterAmount.trim()),
+    defaultSort: mobileNavigation || (historySorting[0]?.id === "date" && historySorting[0].desc),
+    filtered: mobileNavigation ? mobileFilters.length > 0 : !!(filterCategoryId || filterCardId || filterConcept.trim() || filterAmount.trim()),
     paginated: historyInfo.pageCount > 1,
     showWholeDay() {
+      if (mobileNavigation) {
+        setMobileFilters([]);
+        setMobileFilterResetKey(current => current + 1);
+        return;
+      }
       setFilterCategoryId("");
       setFilterCardId("");
       setFilterConcept("");
@@ -1038,6 +1046,9 @@ export default function GastosContent() {
     },
   });
   const { column: orderColumn, positions } = dayTable;
+  const mobileExpenses = useMemo(() => mobileNavigation && filterDate
+    ? [...filteredExpenses.filter(row => row._offlineStatus === "pending"), ...dayTable.tableRows]
+    : filteredExpenses, [mobileNavigation, filterDate, filteredExpenses, dayTable.tableRows]);
 
   const availableMonthsWithPending = useMemo(() => {
     const months = new Set(availableMonths);
@@ -1848,7 +1859,7 @@ export default function GastosContent() {
                       <DatePicker
                         id="filterDate"
                         value={filterDate}
-                        dayMarker={mobileNavigation ? undefined : { days: dayTable.completedDays, label: "Día completo" }}
+                        dayMarker={{ days: dayTable.completedDays, label: "Día completo" }}
                         onChange={(nextDate) => {
                           setFilterDate(nextDate);
                           setFilterMonth("");
@@ -1969,13 +1980,23 @@ export default function GastosContent() {
                         Usar {formatExpenseDate(filterDate)} en Nuevo gasto
                       </Button>
                     ) : null}
-                    <div className="flex items-center gap-2 md:hidden">
+                    {mobileNavigation && !dayTable.expanded && historyInfo.pageCount > 1 && <div className="flex items-center gap-2">
                       <Button variant="outline" disabled={isExpensesLoading || historyInfo.page <= 1} onClick={() => changeHistoryPage(historyInfo.page - 1)}>Anterior</Button>
                       <span className="text-sm">Página {historyInfo.page} de {historyInfo.pageCount}</span>
                       <Button variant="outline" disabled={isExpensesLoading || historyInfo.page >= historyInfo.pageCount} onClick={() => changeHistoryPage(historyInfo.page + 1)}>Siguiente</Button>
-                    </div>
+                    </div>}
                   </div>
-                  {mobileNavigation && historyInfo.pageCount > 1 ? <p className="text-sm text-muted-foreground">Los importes por día corresponden a esta página. El total del filtro incluye todos los gastos guardados de la selección.</p> : null}
+                  {mobileNavigation && !dayTable.expanded && historyInfo.pageCount > 1 ? <p className="text-sm text-muted-foreground">Los importes por día corresponden a esta página. El total del filtro incluye todos los gastos guardados de la selección.</p> : null}
+                  {reviewSyncPending && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      Orden y días completos pendientes de sincronizar. Se reintentará automáticamente.
+                    </p>
+                  )}
+                  {mobileNavigation && dayTable.toolbar && !showExpensesSkeleton && (
+                    <div className="flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_button]:text-sm">
+                      {dayTable.toolbar}
+                    </div>
+                  )}
                   {!mobileNavigation && filteredExpenses.some(row => row._offlineStatus === "pending") ? (
                     <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">Pendientes en este dispositivo</p>
                       <DailyExpenseCards expenses={filteredExpenses.filter(row => row._offlineStatus === "pending")} isOnline={isOnline} onEdit={startEditingExpense} onDelete={setExpenseToDelete} />
@@ -1986,7 +2007,10 @@ export default function GastosContent() {
                   ) : mobileNavigation ? (
                     <DailyExpenseCards
                       key={JSON.stringify([filterDate, filterMonth, mobileFilters])}
-                      expenses={filteredExpenses}
+                      expenses={mobileExpenses}
+                      onMove={dayTable.moveOnMobile}
+                      positions={positions}
+                      completedDays={dayTable.completedDays}
                       isOnline={isOnline}
                       onEdit={startEditingExpense}
                       onDelete={setExpenseToDelete}

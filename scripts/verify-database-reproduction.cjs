@@ -53,7 +53,12 @@ async function assertAutomation(db) {
     const guards = await db.$queryRawUnsafe("SELECT count(*)::int AS count FROM pg_trigger WHERE tgname IN ('money_payment_total_guard','money_capture_total_guard','money_cycle_total_guard') AND tgdeferrable AND tginitdeferred");
     assert.equal(guards[0].count, 3);
   }
-  assert.deepEqual({ ...actual, functions: actual.functions.filter(row => !['capture_device_owner_immutable', 'afp_calendar_changed', 'afp_money_payment_guard'].includes(row.name)) }, beforeAutomation);
+  const reviews = actual.functions.find(row => row.name === 'refresh_expense_day_review');
+  if (reviews) {
+    assert.match(reviews.definition, /array_remove/);
+    assert.match(reviews.definition, /complete = false/);
+  }
+  assert.deepEqual({ ...actual, functions: actual.functions.filter(row => !['capture_device_owner_immutable', 'afp_calendar_changed', 'afp_money_payment_guard', 'refresh_expense_day_review'].includes(row.name)) }, beforeAutomation);
 }
 
 async function assertNewTableRls(db, role) {
@@ -81,6 +86,8 @@ function runRegressions(url) {
 }
 
 function assertCatalog(actual) {
+  assert.equal(actual.columns.find(row => row.table_name === 'receivable_accounts' && row.column_name === 'noticeStartDate')?.is_nullable, 'NO');
+  assert.equal(actual.columns.find(row => row.table_name === 'incomes' && row.column_name === 'receivableChargeDate')?.data_type, 'date');
   const estimated = actual.columns.find(row => row.table_name === 'incomes' && row.column_name === 'isEstimated');
   assert.equal(estimated?.column_default, 'false'); assert.equal(estimated?.is_nullable, 'NO');
   assert.match(actual.constraints.find(row => row.name === 'capture_income_policy_sample_check')?.definition || '', /AUTOMATIC.*verifiedMovementId/s);
@@ -166,16 +173,16 @@ function assertCatalog(actual) {
     assert.match(constraint.definition, /CONFIRMED.*PENDING/);
   }
   for (const section of ['columns', 'constraints', 'indexes', 'enums']) {
-    let rows = actual[section].filter(row => (row.table_name || row.tablename) !== 'expense_operations'
+    let rows = actual[section].filter(row => !['expense_operations', 'expense_day_reviews'].includes(row.table_name || row.tablename)
       && !['capture_income_policies', 'money_withdrawals', 'capture_money_policies', 'capture_money_postings', 'money_accounts', 'money_reconciliations', 'money_routes', 'money_plans', 'money_occurrences', 'money_transfers', 'money_card_payments', 'money_operations'].includes(row.table_name || row.tablename)
       && !['capture_devices', 'capture_pairings', 'capture_events', 'capture_rate_limits', 'capture_card_aliases',
         'capture_automations', 'capture_merchant_rules', 'capture_movements', 'expense_tombstones', 'capture_statements',
         'google_calendar_connections', 'calendar_oauth_states', 'google_calendar_events', 'card_cycle_payments', 'capture_payment_policies', 'capture_bank_fallbacks', 'expense_refunds'].includes(row.table_name || row.tablename)
-      && !(section === 'columns' && row.table_name === 'incomes' && row.column_name === 'isEstimated')
+      && !(section === 'columns' && row.table_name === 'incomes' && ['isEstimated', 'receivableChargeDate'].includes(row.column_name))
       && !(section === 'columns' && row.table_name === 'card_cycles' && creditColumns.includes(row.column_name))
       && !(section === 'columns' && row.table_name === 'card_cycles' && row.column_name === 'datesConfirmedAt')
       && !(section === 'columns' && row.table_name === 'cards' && balanceColumns.includes(row.column_name))
-      && !(section === 'columns' && row.table_name === 'receivable_accounts' && ['balanceAdjustment', 'balanceAdjustmentNotes'].includes(row.column_name))
+      && !(section === 'columns' && row.table_name === 'receivable_accounts' && ['balanceAdjustment', 'balanceAdjustmentNotes', 'noticeStartDate'].includes(row.column_name))
       && !(section === 'constraints' && ['cards_credit_balance_complete_check', 'cards_balance_tracking_check'].includes(row.name))
       && !(section === 'constraints' && row.name === 'money_cycle_total_guard')
       && !(section === 'columns' && row.table_name === 'daily_expenses' && row.column_name === 'cashContributionAmount')
@@ -200,7 +207,8 @@ function assertCatalog(actual) {
   assert.ok(actual.constraints.some(row => row.name === 'money_accounts_yield_check'));
   assert.ok(actual.constraints.some(row => row.name === 'money_accounts_automatic_yield_check'));
   assert.ok(actual.constraints.some(row => row.name === 'money_transfers_values_check'));
-  assert.equal(actual.security.length, before.security.length + 30);
+  assert.ok(actual.security.some(row => row.table_name === 'expense_day_reviews' && row.rls));
+  assert.equal(actual.security.length, before.security.length + 31);
   for (const row of actual.security) {
     assert.equal(row.rls, true, `RLS desactivado: ${row.table_name}`);
     assert.equal(row.force_rls, false);
@@ -240,7 +248,7 @@ async function records(db) {
     card: await db.card.findUnique({ where: { id: 'a11-card' }, omit: { creditLimit: true, usedBalance: true, balanceAsOf: true, balanceTracking: true } }),
     loan: await db.payableAccount.findUnique({ where: { id: 'a11-loan' } }),
     payment: await db.dailyExpense.findUnique({ where: { id: 'a11-payment' }, omit: { cashContributionAmount: true, reconciliationStatus: true, reconciledAt: true, refundOriginalAmount: true, debitAccountId: true } }),
-    receivable: await db.receivableAccount.findUnique({ where: { id: 'a11-receivable' }, omit: { balanceAdjustment: true, balanceAdjustmentNotes: true } }),
+    receivable: await db.receivableAccount.findUnique({ where: { id: 'a11-receivable' }, omit: { balanceAdjustment: true, balanceAdjustmentNotes: true, noticeStartDate: true } }),
   };
 }
 
@@ -393,7 +401,7 @@ async function main() {
         console.log(`OK ${i ? 'actualización desde las 13 migraciones aplicadas' : 'base vacía'}: catálogo equivalente, diff vacío, checksums, deploy repetible, registros intactos y RLS.`);
       } finally { await db.$disconnect(); }
     }
-    console.log(`Reconstrucción y actualización verificadas; ${localMigrations().length} migraciones y ${before.security.length + 30} tablas con RLS, incluido el historial.`);
+    console.log(`Reconstrucción y actualización verificadas; ${localMigrations().length} migraciones y ${before.security.length + 31} tablas con RLS, incluido el historial.`);
   } finally {
     // Solo elimina bases/roles con sufijo aleatorio creados por esta ejecución.
     for (const name of createdDatabases.reverse()) await admin.$executeRawUnsafe(`DROP DATABASE "${name}" WITH (FORCE)`);

@@ -74,6 +74,7 @@ model User {
   people               Person[]
   incomeTypes          IncomeType[]
   dailyExpenses        DailyExpense[]
+  expenseDayReviews    ExpenseDayReview[]
   expenseOperations    ExpenseOperation[]
   installmentPurchases InstallmentPurchase[]
   subscriptions        Subscription[]
@@ -484,6 +485,18 @@ model IncomeType {
 
   @@unique([userId, name])
   @@map("income_types")
+}
+
+model ExpenseDayReview {
+  userId     String
+  day        String
+  orderedIds String[] @default([])
+  complete   Boolean  @default(false)
+  revision   Int      @default(1)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@map("expense_day_reviews")
 }
 
 model DailyExpense {

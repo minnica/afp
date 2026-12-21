@@ -50,6 +50,7 @@ async function loadDay(userId: string, day: string, signal: AbortSignal) {
 
 type DayTableOptions = {
   userId?: string;
+  mobile: boolean;
   day: string;
   rows: ExpenseRow[];
   defaultSort: boolean;
@@ -58,7 +59,7 @@ type DayTableOptions = {
   showWholeDay: () => void;
 };
 
-export function useExpenseDayOrder({ userId, day, rows, defaultSort, filtered, paginated, showWholeDay }: DayTableOptions) {
+export function useExpenseDayOrder({ userId, mobile, day, rows, defaultSort, filtered, paginated, showWholeDay }: DayTableOptions) {
   const key = userId && day ? dayOrderKey(userId, day) : null;
   const order = usePreference(key);
   const completed = usePreference(userId ? completedDaysKey(userId) : null);
@@ -109,7 +110,7 @@ export function useExpenseDayOrder({ userId, day, rows, defaultSort, filtered, p
   const [drag, setDrag] = useState<{ source: ExpenseRow[]; from: number; over: number } | null>(null);
   const current = draggable && drag?.source === tableRows ? drag : null;
   const column = useMemo<ColumnDef<ExpenseRow> | null>(() => {
-    if (!draggable) return null;
+    if (!draggable || mobile) return null;
     return {
       id: "dayOrder",
       header: "Orden",
@@ -149,7 +150,7 @@ export function useExpenseDayOrder({ userId, day, rows, defaultSort, filtered, p
         </button>
       ),
     };
-  }, [draggable, tableRows, move]);
+  }, [draggable, mobile, tableRows, move]);
 
   function rowProps(row: Row<ExpenseRow>): ComponentProps<"tr"> {
     if (!current) return {};
@@ -185,7 +186,7 @@ export function useExpenseDayOrder({ userId, day, rows, defaultSort, filtered, p
   const toolbar = key ? (
     <>
       <Button type="button" variant="outline" aria-pressed={complete} onClick={toggleComplete}
-        className={cn("gap-1.5", complete && "border-action/30 bg-action/10 text-action hover:bg-action/15 hover:text-action dark:bg-action/10")}
+        className={cn("gap-1.5", mobile && "flex-1", complete && "border-action/30 bg-action/10 text-action hover:bg-action/15 hover:text-action dark:bg-action/10")}
         title={complete ? "Volver a dejar el día pendiente" : "Marcar el registro de todo el día como completo"}>
         {complete ? <CircleCheck aria-hidden="true" /> : <CircleDashed aria-hidden="true" />}
         {complete ? "Día completo" : "Marcar día como completo"}
@@ -201,12 +202,15 @@ export function useExpenseDayOrder({ userId, day, rows, defaultSort, filtered, p
         </Button>
       ) : draggable ? (
         <>
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <GripVertical aria-hidden="true" className="size-3.5" /> Arrastra para ordenar
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground max-md:order-last max-md:w-full max-md:text-sm">
+            <GripVertical aria-hidden="true" className="size-4" />
+            {mobile ? "Mantén pulsados los puntos y arrastra." : "Arrastra para ordenar"}
           </span>
-          {positions.size > 0 && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => save([])}>
-              <RotateCcw aria-hidden="true" /> Restablecer orden
+          {(mobile || positions.size > 0) && (
+            <Button type="button" variant="ghost" size={mobile ? "icon" : "sm"}
+              className={mobile ? "size-11" : undefined}
+              aria-label="Restablecer orden" title="Restablecer orden" disabled={!positions.size} onClick={() => save([])}>
+              <RotateCcw aria-hidden="true" />{!mobile && "Restablecer orden"}
             </Button>
           )}
         </>
@@ -215,5 +219,6 @@ export function useExpenseDayOrder({ userId, day, rows, defaultSort, filtered, p
     </>
   ) : null;
 
-  return { completedDays, positions, tableRows, column, rowProps, toolbar, expanded: !!expanded?.rows };
+  return { completedDays, positions, tableRows, column, rowProps, toolbar, expanded: !!expanded?.rows,
+    moveOnMobile: mobile && draggable ? move : undefined };
 }
