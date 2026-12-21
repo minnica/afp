@@ -19,7 +19,7 @@ const data = (concept: string) => uiResponseSchemas.expenses.parse({
 type Reply = { ok: boolean; json: () => Promise<UiResponse<'expenses'>> };
 function fixture() {
   const calls: { url: string; options: ApiFetchOptions; gate: PromiseWithResolvers<Reply> }[] = [];
-  const state = { rows: '', months: '', loading: false, error: '', updates: 0 };
+  const state = { rows: '', months: '', loading: false, hasSnapshot: false, error: '', updates: 0 };
   const load = sourceLoader({ './uiClient': { uiFetch(requestUrl: string, options: ApiFetchOptions) {
     const gate = Promise.withResolvers<Reply>();
     calls.push({ url: requestUrl, options, gate });
@@ -29,7 +29,7 @@ function fixture() {
   const reader = createExpenseReader({
     onData(value) { state.rows = value.expenses.map(row => row.concept).join(','); state.months = value.availableMonths.join(','); state.updates++; },
     onInvalidate() { state.rows = ''; state.updates++; },
-    onLoading(value) { state.loading = value; state.updates++; },
+    onLoading(value, hasSnapshot) { state.loading = value; state.hasSnapshot = hasSnapshot; state.updates++; },
     onError(value) { state.error = value; state.updates++; },
   });
   function reply(index: number, concept: string) {
@@ -172,4 +172,41 @@ test('A09: la misma lectura pendiente se comparte sin reutilizarla al forzar una
   const forced = f.reader.load('owner', { force: true });
   f.reply(1, 'A nuevo'); await forced;
   assert.equal(f.state.rows, 'A nuevo');
+});
+
+test('Gastos: las altas consecutivas mantienen el historial hasta que responde la última recarga', async () => {
+  const f = fixture();
+  f.reader.select(url('18'));
+  f.reader.prime(url('18'), data('original'));
+  const first = f.reader.load('owner', { force: true, mutationCompleted: true });
+  const second = f.reader.load('owner', { force: true, mutationCompleted: true });
+  assert.equal(f.state.loading, true);
+  assert.equal(f.state.hasSnapshot, true);
+  assert.equal(f.state.rows, 'original');
+  f.reply(1, 'ambos'); await second;
+  f.reply(0, 'primero'); await first;
+  assert.equal(f.state.rows, 'ambos');
+  assert.equal(f.state.loading, false);
+
+  const retry = f.reader.load('owner', { force: true });
+  f.fail(2); await assert.rejects(retry);
+  assert.equal(f.state.hasSnapshot, true);
+  assert.equal(f.state.rows, 'ambos');
+  f.reader.select(url('19'));
+  assert.equal(f.state.hasSnapshot, false);
+  assert.equal(f.state.rows, '');
+});
+
+test('Gastos: una página vacía también se puede actualizar sin desmontarla', async () => {
+  const f = fixture();
+  f.reader.select(url('18'));
+  const initial = f.reader.load('owner');
+  assert.equal(f.state.hasSnapshot, false);
+  assert.ok(f.calls[0]);
+  f.calls[0].gate.resolve({ ok: true, json: async () => ({ ...data('vacío'), expenses: [], total: 0, personalTotal: 0 }) });
+  await initial;
+  const refresh = f.reader.load('owner', { force: true });
+  assert.equal(f.state.hasSnapshot, true);
+  f.reply(1, 'primero'); await refresh;
+  assert.equal(f.state.rows, 'primero');
 });

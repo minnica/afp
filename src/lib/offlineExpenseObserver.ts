@@ -9,8 +9,8 @@ export interface OfflineExpenseObserverOptions {
   onError(message: string): void;
 }
 
-// The screen retains its filter dependencies. This consumer owns the queue
-// subscription, stale reads and cleanup when that screen or account changes.
+// Subscribe once per account. The expense reader selects the current filters
+// when a confirmation arrives, even if the user changed them during the POST.
 export function observeOfflineExpenses({ userId, onPending, onConfirmed, onError }: OfflineExpenseObserverOptions) {
   let active = true;
   let generation = 0;

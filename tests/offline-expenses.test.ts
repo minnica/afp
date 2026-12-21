@@ -93,6 +93,61 @@ test("conservar gasto existente solo retira un conflicto confirmado, sin borrar 
 });
 function deferred() { let release: (() => void) | undefined; const promise = new Promise<void>(r => { release = r; }); return { promise, resolve: () => present(release)() }; }
 
+test("dos capturas seguidas: la segunda persiste durante el primer envío y no vuelve a enviar el que falló", async () => {
+  const f = fixture(), queue = f.tab(), started = deferred(), release = deferred();
+  const first = await queue.addOfflineExpense("a", payload);
+  f.setSend(async input => {
+    if (input.operationId === first.clientId) {
+      started.resolve();
+      await release.promise;
+      throw new Error("Respuesta perdida");
+    }
+    return { ok: true, json: async () => ({ expense: { id: "segundo" } }) };
+  });
+  const sending = queue.syncOfflineExpenses("a", { onlyClientId: first.clientId });
+  await started.promise;
+  const second = await queue.addOfflineExpense("a", { ...payload, concept: "Transporte", amount: 45 });
+  const next = queue.syncOfflineExpenses("a", { onlyClientId: second.clientId });
+  assert.equal((await queue.readOfflineExpenses("a")).length, 2);
+  assert.equal(f.requests.length, 1);
+  release.resolve();
+  await sending;
+  const result = await next;
+  assert.deepEqual(f.requests.map(row => row.operationId), [first.clientId, second.clientId]);
+  assert.equal(result.confirmations[0]?.clientId, second.clientId);
+  assert.equal(result.failedExpenses.length, 1);
+  assert.equal(result.failedExpenses[0]?.clientId, first.clientId);
+  assert.equal(result.failedExpenses[0]?.lastError, "Respuesta perdida");
+});
+
+test("la pestaña que guarda y la que escucha reciben una sola confirmación por gasto", async () => {
+  const f = fixture();
+  const channels = new Set<TestChannel>();
+  class TestChannel {
+    onmessage?: (event: { data: unknown }) => void;
+    constructor() { channels.add(this); }
+    postMessage(data: unknown) {
+      for (const channel of channels) if (channel !== this) channel.onmessage?.({ data });
+    }
+    close() { channels.delete(this); }
+  }
+  f.globals.BroadcastChannel = TestChannel;
+  function openTab() {
+    f.globals.window = Object.assign(new EventTarget(), { localStorage: { getItem: () => null } });
+    return f.tab();
+  }
+  const a = openTab(), b = openTab();
+  let local = 0, remote = 0;
+  const stopA = a.subscribeOfflineExpenses("a", event => { if (event?.confirmed) local++; });
+  const stopB = b.subscribeOfflineExpenses("a", event => { if (event?.confirmed) remote++; });
+  await a.addOfflineExpense("a", payload);
+  await a.syncOfflineExpenses("a");
+  assert.equal(local, 1);
+  assert.equal(remote, 1);
+  stopA(); stopB();
+  assert.equal(channels.size, 0);
+});
+
 test("aportación offline: recarga, error y reintento conservan el importe y UUID", async () => {
   const f = fixture(), first = f.tab();
   const entry = await first.addOfflineExpense("a", { ...payload, amount: "600", cashContributionAmount: "500" });

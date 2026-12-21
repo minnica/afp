@@ -6,6 +6,14 @@ Consolidado el **27 de octubre de 2026** a partir del README del commit `4562aa0
 
 ## 2026-12-20
 
+### Orden de compras y días completos en escritorio
+
+Se puede arrastrar y soltar las compras directamente en la tabla diaria o usar el teclado. El calendario del filtro señala los días marcados como completos, incluidos los días sin compras. Se conserva el orden elegido en la primera versión. Los identificadores y las fechas se guardan por cuenta en el navegador. Cambio local sin migraciones. [Capturas y verificación](../artifacts/gastos-orden-dia-2026-12-20/README.md).
+
+### Captura continua de gastos en escritorio
+
+El formulario queda disponible al confirmar el guardado en IndexedDB. El envío y la actualización del historial continúan en segundo plano. Se conserva la tabla al refrescar el mismo filtro y se evita procesar dos veces la confirmación de una misma pestaña. Cambio local sin migraciones. [Verificación de capturas consecutivas y fallos de red](../artifacts/gastos-captura-continua-2026-12-20/README.md).
+
 ### Usar el día filtrado en Nuevo gasto
 
 En escritorio se puede copiar el día de «Gastos filtrados» al formulario sin perder los datos escritos. El botón de guardado muestra la fecha del gasto. Cambio local de interfaz, sin migraciones. [Capturas y pruebas con datos ficticios](../artifacts/gastos-dia-filtrado-2026-12-20/README.md).

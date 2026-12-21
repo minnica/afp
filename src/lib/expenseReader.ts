@@ -11,12 +11,13 @@ type ExpenseSnapshot = Pick<UiResponse<'expenses'>, 'expenses' | 'availableMonth
 export function createExpenseReader(callbacks: {
   onData: (data: ExpenseSnapshot) => void;
   onInvalidate: () => void;
-  onLoading: (loading: boolean) => void;
+  onLoading: (loading: boolean, hasSnapshot: boolean) => void;
   onError: (message: string) => void;
 }) {
   type Read = { controller: AbortController; promise: Promise<void> | null };
   let selected: ExpensesUrl | null = null;
   let loaded: ExpensesUrl | null = null;
+  let hasSnapshot = false;
   let requested = false;
   let current: Read | null = null;
 
@@ -27,11 +28,12 @@ export function createExpenseReader(callbacks: {
       current = null;
       selected = url;
       loaded = null;
+      hasSnapshot = false;
       requested = false;
       if (url) {
         callbacks.onInvalidate();
         callbacks.onError('');
-        callbacks.onLoading(true);
+        callbacks.onLoading(true, false);
       }
     },
     prime(url: ExpensesUrl, data: ExpenseSnapshot) {
@@ -39,7 +41,8 @@ export function createExpenseReader(callbacks: {
       if (selected !== url || requested) return;
       callbacks.onData(data);
       loaded = url;
-      callbacks.onLoading(false);
+      hasSnapshot = true;
+      callbacks.onLoading(false, true);
     },
     load(owner: string, { force = false, errorMode = 'dialog', mutationCompleted = false }: ReadOptions = {}): Promise<void> {
       // Las operaciones que terminan después de cambiar filtros leen la URL actual.
@@ -54,7 +57,8 @@ export function createExpenseReader(callbacks: {
       requested = true;
       loaded = null;
       const isCurrent = () => current === read && selected === url && !read.controller.signal.aborted;
-      callbacks.onLoading(true);
+      // Una recarga conserva la página visible, incluso si tenía cero filas.
+      callbacks.onLoading(true, hasSnapshot);
       callbacks.onError('');
       read.promise = (async () => {
         try {
@@ -67,6 +71,7 @@ export function createExpenseReader(callbacks: {
           if (!response.ok) throw new Error(data.error || 'No se pudieron cargar gastos.');
           callbacks.onData(data);
           loaded = url;
+          hasSnapshot = true;
         } catch (cause) {
           if (!isCurrent()) return;
           callbacks.onError(errorMessage(cause) || 'No se pudieron cargar gastos.');
@@ -74,7 +79,7 @@ export function createExpenseReader(callbacks: {
         } finally {
           if (isCurrent()) {
             current = null;
-            callbacks.onLoading(false);
+            callbacks.onLoading(false, hasSnapshot);
           }
         }
       })();

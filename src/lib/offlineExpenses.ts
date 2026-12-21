@@ -11,6 +11,7 @@ const STORAGE_PREFIX = "afp:offline-expenses:";
 const DATABASE = "afp-offline-expenses";
 const CHANGE_EVENT = "afp:offline-expenses-changed";
 let databasePromise: Promise<IDBDatabase> | undefined;
+let senderId: string | undefined;
 const localSyncs = new Map<string, Promise<unknown>>();
 
 function openDatabase() {
@@ -57,8 +58,9 @@ function notifyChanges(userId: string, confirmed = false) {
     const change = { userId, confirmed };
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: change }));
     if (typeof BroadcastChannel !== "undefined") {
+      senderId ??= crypto.randomUUID();
       const channel = new BroadcastChannel(CHANGE_EVENT);
-      channel.postMessage(change);
+      channel.postMessage({ ...change, senderId });
       channel.close();
     }
   } catch { /* La siguiente lectura/foco recupera el estado confirmado. */ }
@@ -70,7 +72,12 @@ export function subscribeOfflineExpenses(userId: string, listener: (change?: Off
   window.addEventListener(CHANGE_EVENT, onLocal);
   window.addEventListener("focus", onFocus);
   const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANGE_EVENT) : null;
-  if (channel) channel.onmessage = event => { const data: unknown = event.data; if (isOfflineChange(data) && data.userId === userId) listener(data); };
+  if (channel) channel.onmessage = event => {
+    const data: unknown = event.data;
+    // Esta pestaña ya recibió el CustomEvent. El canal es para las demás.
+    if (isRecord(data) && senderId && data.senderId === senderId) return;
+    if (isOfflineChange(data) && data.userId === userId) listener(data);
+  };
   return () => {
     window.removeEventListener(CHANGE_EVENT, onLocal);
     window.removeEventListener("focus", onFocus);

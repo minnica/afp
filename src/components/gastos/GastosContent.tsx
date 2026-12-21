@@ -2,6 +2,8 @@
 import { isLocalDataClosed, localDataGeneration, writeFinancialBootstrap } from "@/lib/localFinancialData";
 import AutomaticRecordingLink from "@/components/configuracion/AutomaticRecordingLink";
 import CaptureStatus from "@/components/gastos/CaptureStatus";
+import { useExpenseDayOrder } from "@/components/gastos/ExpenseDayOrder";
+import { forgetPurchase, reopenExpenseDay } from "@/lib/expenseDayOrder";
 import OfflineExpenseRestore from "./OfflineExpenseRestore";
 import OfflineCaptureConflicts from "@/components/gastos/OfflineCaptureConflicts";
 import type { ExpenseFilter } from "@/lib/expenseFilters";
@@ -41,9 +43,9 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { CalendarPlus, Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
+import { CalendarPlus, CircleCheck, Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
 addOfflineExpense,
@@ -212,6 +214,7 @@ export default function GastosContent() {
   const [debitAccountId, setDebitAccountId] = useState("");
   const [concept, setConcept] = useState("");
   const conceptRef = useRef<HTMLInputElement>(null);
+  const focusNextExpense = useRef(false);
   const [amount, setAmount] = useState("");
   const [isSharedExpense, setIsSharedExpense] = useState(false);
   const [cashContributionAmount, setCashContributionAmount] = useState("");
@@ -220,11 +223,21 @@ export default function GastosContent() {
 
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [isExpensesLoading, setIsExpensesLoading] = useState(false);
+  const [hasExpenseSnapshot, setHasExpenseSnapshot] = useState(false);
+  const showExpensesSkeleton = isExpensesLoading && (compactEntry || !hasExpenseSnapshot);
   const [isSaving, setIsSaving] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncingOfflineExpenses, setIsSyncingOfflineExpenses] =
     useState(false);
-  const [pendingOfflineExpenses, setPendingOfflineExpenses] = useState<OfflineExpense[]>([]);
+  const [queuedExpenses, setQueuedExpenses] = useState<OfflineExpense[]>([]);
+  const [sendingIds, setSendingIds] = useState<string[]>([]);
+  const [lastConfirmation, setLastConfirmation] = useState<{ alreadyConfirmed: boolean } | null>(null);
+  const pendingOfflineExpenses = useMemo(
+    () => isOnline ? queuedExpenses.filter(entry => !sendingIds.includes(entry.clientId)) : queuedExpenses,
+    [isOnline, queuedExpenses, sendingIds],
+  );
+  const retryOnConnect = useRef(true);
+  const hasUnsentExpenses = pendingOfflineExpenses.some(entry => !entry.lastError);
   const [error, setError] = useState("");
   const [expensesError, setExpensesError] = useState("");
   const [createError, setCreateError] = useState<CreateError | null>(null);
@@ -286,7 +299,10 @@ export default function GastosContent() {
         total: data.total ?? data.expenses.reduce((sum, row) => sum + Number(row.amount), 0), personalTotal: data.personalTotal ?? sumPersonalExpenses(data.expenses) });
     },
     onInvalidate: () => setExpenses([]),
-    onLoading: setIsExpensesLoading,
+    onLoading: (loading, hasSnapshot) => {
+      setIsExpensesLoading(loading);
+      setHasExpenseSnapshot(hasSnapshot);
+    },
     onError: setExpensesError,
   }));
   const expensesUrl = user ? buildExpensesUrl(user.id) : null;
@@ -405,9 +421,10 @@ export default function GastosContent() {
   }
   const loadExpenses = expenseReader.load;
 
-  async function loadReceivables(userId: string, { mutationCompleted = false, errorMode = "dialog" }: { errorMode?: "dialog" | "inline"; mutationCompleted?: boolean } = {}) {
-    const response = await apiFetch(`/api/receivables?userId=${userId}`, { mutationCompleted, errorMode });
+  async function loadReceivables(userId: string, options: { errorMode?: "dialog" | "inline"; mutationCompleted?: boolean; signal?: AbortSignal } = {}) {
+    const response = await apiFetch(`/api/receivables?userId=${userId}`, options);
     const data = await response.json();
+    if (options.signal?.aborted) return;
 
     if (!response.ok) {
       throw new Error(
@@ -418,26 +435,16 @@ export default function GastosContent() {
     setReceivables(data.receivables || []);
   }
 
-  async function loadPayables(userId: string, { mutationCompleted = false, errorMode = "dialog" }: { mutationCompleted?: boolean; errorMode?: "inline" | "dialog" } = {}) {
-    const response = await apiFetch(`/api/payables?userId=${userId}`, { mutationCompleted, errorMode });
+  async function loadPayables(userId: string, options: { errorMode?: "dialog" | "inline"; mutationCompleted?: boolean; signal?: AbortSignal } = {}) {
+    const response = await apiFetch(`/api/payables?userId=${userId}`, options);
     const data = await response.json();
+    if (options.signal?.aborted) return;
 
     if (!response.ok) {
       throw new Error(data.error || "No se pudieron cargar cuentas por pagar.");
     }
 
     setPayables(data.payables || []);
-  }
-
-  async function loadSubscriptions(userId: string) {
-    const response = await apiFetch(`/api/subscriptions?userId=${userId}`);
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "No se pudieron cargar suscripciones.");
-    }
-
-    setSubscriptions(data.subscriptions || []);
   }
 
   function getCreateExpensePayload() {
@@ -481,7 +488,7 @@ export default function GastosContent() {
 
   async function refreshPendingOfflineExpenses(userId: string) {
     const pending = await readOfflineExpenses(userId);
-    setPendingOfflineExpenses(pending);
+    setQueuedExpenses(pending);
     return pending;
   }
 
@@ -498,10 +505,7 @@ export default function GastosContent() {
       await refreshPendingOfflineExpenses(user!.id);
 
       if (syncedExpenses.length > 0) {
-        await loadExpenses(user.id, { force: true, mutationCompleted: true, errorMode: silent ? "inline" : "dialog" });
-        await loadReceivables(user.id, { mutationCompleted: true, errorMode: silent ? "inline" : "dialog" });
-        await loadPayables(user.id, { mutationCompleted: true, errorMode: silent ? "inline" : "dialog" });
-
+        // El observador actualiza el historial y las cuentas al confirmar cada envío.
         toast.success(
           syncedExpenses.length === 1
             ? "Gasto pendiente sincronizado."
@@ -569,29 +573,57 @@ export default function GastosContent() {
 
   useEffect(() => {
     if (!user) return;
-    return observeOfflineExpenses({
-      userId: user!.id,
-      onPending: setPendingOfflineExpenses,
-      onConfirmed: () => Promise.all([
-        loadExpenses(user.id, { force: true, mutationCompleted: true, errorMode: "inline" }),
-        loadReceivables(user.id, { mutationCompleted: true, errorMode: "inline" }),
-        loadPayables(user.id, { mutationCompleted: true, errorMode: "inline" }),
-      ]),
+    let accounts: AbortController | undefined;
+    const stop = observeOfflineExpenses({
+      userId: user.id,
+      onPending: setQueuedExpenses,
+      onConfirmed: async () => {
+        accounts?.abort();
+        accounts = new AbortController();
+        const options = { signal: accounts.signal, mutationCompleted: true, errorMode: "inline" } as const;
+        try {
+          await Promise.all([
+            loadExpenses(user.id, { force: true, mutationCompleted: true, errorMode: "inline" }),
+            loadReceivables(user.id, options),
+            loadPayables(user.id, options),
+          ]);
+        } catch {
+          if (!options.signal.aborted) setError("El gasto se guardó, pero no se pudo actualizar la información. Recarga para verla.");
+        }
+      },
       onError: setError,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, filterDate, filterMonth, filterCategoryId, filterConcept, filterCardId, filterAmount, mobileNavigation]);
+    return () => { stop(); accounts?.abort(); };
+  }, [user, loadExpenses]);
 
   useEffect(() => {
-    if (!user || !isOnline || isSaving || pendingOfflineExpenses.length === 0) return;
+    if (!user || !isOnline) {
+      retryOnConnect.current = true;
+      return;
+    }
+    if (isSaving || sendingIds.length || !pendingOfflineExpenses.length) return;
+    if (!compactEntry && !retryOnConnect.current && !hasUnsentExpenses) return;
 
     const timeoutId = window.setTimeout(() => {
+      retryOnConnect.current = false;
       syncPendingExpenses({ silent: true });
     }, 0);
 
     return () => window.clearTimeout(timeoutId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, isOnline, isSaving, pendingOfflineExpenses.length]);
+  }, [user, isOnline, isSaving, sendingIds.length, pendingOfflineExpenses.length, hasUnsentExpenses, compactEntry]);
+
+  useLayoutEffect(() => {
+    if (isSaving || !focusNextExpense.current) return;
+    focusNextExpense.current = false;
+    if (!compactEntry) conceptRef.current?.focus();
+  }, [isSaving, compactEntry, concept]);
+
+  useEffect(() => {
+    if (!lastConfirmation) return;
+    const timer = window.setTimeout(() => setLastConfirmation(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [lastConfirmation]);
 
   useEffect(() => {
     if (!user || isCheckingSession || !didLoadInitialExpensesRef.current) return;
@@ -603,6 +635,30 @@ export default function GastosContent() {
 
     return () => window.clearTimeout(timeoutId);
   }, [user, isCheckingSession, expensesUrl, loadExpenses]);
+
+  async function sendDesktopExpense(entry: OfflineExpense, requestScope: number) {
+    const { userId, clientId } = entry;
+    setLastConfirmation(null);
+    setSendingIds(ids => [...ids, clientId]);
+    retryOnConnect.current = false;
+    try {
+      // La cola serializa los envíos por usuario. Ninguna respuesta toca el nuevo borrador.
+      const result = await syncOfflineExpenses(userId, { onlyClientId: clientId, errorMode: "inline" });
+      if (requestScope !== getRecoveryScope()) return;
+      const pending = result.failedExpenses.find(item => item.clientId === clientId);
+      setQueuedExpenses(rows => {
+        const others = rows.filter(row => row.clientId !== clientId);
+        return pending ? [pending, ...others] : others;
+      });
+      setLastConfirmation(result.confirmations.find(item => item.clientId === clientId) ?? null);
+    } catch (err) {
+      if (requestScope === getRecoveryScope()) {
+        setError(`Gasto guardado en el dispositivo. No se pudo completar la sincronización. ${errorMessage(err)}`);
+      }
+    } finally {
+      setSendingIds(ids => ids.filter(id => id !== clientId));
+    }
+  }
 
   async function createExpense() {
     if (!user || isSaving) return false;
@@ -666,7 +722,16 @@ export default function GastosContent() {
       } catch (error) {
         queuedExpense = await recoverRequest(error instanceof RequestError ? error : new RequestError(errorMessage(error)), persist, { requestScope });
       }
+      reopenExpenseDay(user.id, date);
       resetCreateExpenseForm();
+      if (!compactEntry) {
+        focusNextExpense.current = true;
+        if (shouldQueueOffline) {
+          return confirmSave("Sin conexión. Gasto guardado como pendiente.", "info");
+        }
+        void sendDesktopExpense(queuedExpense, requestScope);
+        return true;
+      }
       await refreshPendingOfflineExpenses(user!.id);
       if (shouldQueueOffline) {
         return confirmSave("Sin conexión. Gasto guardado como pendiente.", "info");
@@ -788,6 +853,11 @@ export default function GastosContent() {
       }
 
       saved = true;
+      const previous = dayTable.tableRows.find(row => row.id === editingExpenseId);
+      if (previous && previous.date.slice(0, 10) !== editDate) {
+        forgetPurchase(user.id, previous);
+        reopenExpenseDay(user.id, editDate);
+      }
       cancelEditingExpense();
       await loadExpenses(user.id, { force: true, mutationCompleted: true });
       toast.success("Cambios guardados exitosamente.");
@@ -816,6 +886,7 @@ export default function GastosContent() {
         throw new Error(data.error || "No se pudo eliminar el gasto.");
       }
 
+      if (expenseToDelete?.id === expenseId) forgetPurchase(user.id, expenseToDelete);
       setExpenseToDelete(null);
       await loadExpenses(user.id, { force: true, mutationCompleted: true });
 
@@ -950,6 +1021,24 @@ export default function GastosContent() {
 
   const filteredExpenses = useMemo(() => expenseRows.filter(doesExpenseMatchFilters), [expenseRows, doesExpenseMatchFilters]);
 
+  const savedRows = useMemo(() => expenses.filter(doesExpenseMatchFilters), [expenses, doesExpenseMatchFilters]);
+  const dayTable = useExpenseDayOrder({
+    userId: user?.id,
+    day: mobileNavigation || !hasExpenseSnapshot ? "" : filterDate,
+    rows: savedRows,
+    defaultSort: historySorting[0]?.id === "date" && historySorting[0].desc,
+    filtered: !!(filterCategoryId || filterCardId || filterConcept.trim() || filterAmount.trim()),
+    paginated: historyInfo.pageCount > 1,
+    showWholeDay() {
+      setFilterCategoryId("");
+      setFilterCardId("");
+      setFilterConcept("");
+      setFilterAmount("");
+      setHistorySorting([{ id: "date", desc: true }]);
+    },
+  });
+  const { column: orderColumn, positions } = dayTable;
+
   const availableMonthsWithPending = useMemo(() => {
     const months = new Set(availableMonths);
 
@@ -964,17 +1053,22 @@ export default function GastosContent() {
 
   const expenseColumns = useMemo<ColumnDef<ExpenseRow>[]>(
     () => [
+      ...(orderColumn ? [orderColumn] : []),
       {
         id: "date",
         accessorFn: (row) => formatExpenseDate(row.date),
         sortingFn: (rowA, rowB) =>
           new Date(rowA.original.date).getTime() - new Date(rowB.original.date).getTime(),
         header: "Fecha",
-        cell: ({ row }) => (
-          <span className="whitespace-nowrap text-sm">
-            {formatExpenseDate(row.original.date)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const position = positions.get(row.original.id);
+          return (
+            <span className="inline-flex items-center gap-2 text-sm whitespace-nowrap">
+              {!orderColumn && position && <Badge variant="secondary">#{position}</Badge>}
+              {formatExpenseDate(row.original.date)}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "concept",
@@ -985,6 +1079,7 @@ export default function GastosContent() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-medium">{expense.concept}</p>
+                {positions.size > 0 && !positions.has(expense.id) && <Badge variant="outline">Por ubicar</Badge>}
                 <CaptureStatus record={expense} />
                 {expense._offlineStatus === "pending" ? (
                   <Badge
@@ -1102,7 +1197,7 @@ export default function GastosContent() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isOnline],
+    [isOnline, positions, orderColumn],
   );
 
   if (isCheckingSession) {
@@ -1635,7 +1730,9 @@ export default function GastosContent() {
                     : `${pendingOfflineExpenses.length} gastos pendientes por sincronizar`}
                 </AlertTitle>
                 <AlertDescription>
-                  Se enviarán automáticamente al recuperar conexión.
+                  {isOnline && pendingOfflineExpenses[0]?.lastError
+                    ? pendingOfflineExpenses[0].lastError
+                    : "Se enviarán automáticamente al recuperar conexión."}
                 </AlertDescription>
 
               <AlertAction>
@@ -1653,7 +1750,31 @@ export default function GastosContent() {
             </Alert>
           ) : null}
 
-          {user && <OfflineExpenseRestore userId={user.id} onRestored={() => refreshPendingOfflineExpenses(user.id)} />}
+          <div className={compactEntry ? "contents" : "flex items-center gap-4"}>
+            {user && <OfflineExpenseRestore userId={user.id} onRestored={() => refreshPendingOfflineExpenses(user.id)} />}
+            {!compactEntry && (
+              <span role="status" className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
+                {sendingIds.length > 0 && isOnline ? (
+                  <>
+                    <Spinner aria-hidden="true" />
+                    {sendingIds.length === 1
+                      ? "Gasto guardado en este dispositivo. Sincronizando…"
+                      : `${sendingIds.length} gastos guardados en este dispositivo. Sincronizando…`}
+                  </>
+                ) : (
+                  <>
+                    {lastConfirmation && (
+                      <span className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                        <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
+                        {lastConfirmation.alreadyConfirmed ? "Este cobro ya estaba registrado." : "Gasto sincronizado."}
+                      </span>
+                    )}
+                    {isExpensesLoading && hasExpenseSnapshot && <><Spinner aria-hidden="true" /> Actualizando historial…</>}
+                  </>
+                )}
+              </span>
+            )}
+          </div>
           {user && <OfflineCaptureConflicts userId={user!.id} pending={pendingOfflineExpenses} disabled={!isOnline || isSyncingOfflineExpenses} onResolved={async () => { await refreshPendingOfflineExpenses(user!.id); await syncPendingExpenses({ silent: true }); }} />}
           <div className={`grid min-w-0 gap-5 ${compactEntry ? "" : "xl:grid-cols-[360px_1fr]"}`}>
             <ExpenseCreateSurface
@@ -1727,6 +1848,7 @@ export default function GastosContent() {
                       <DatePicker
                         id="filterDate"
                         value={filterDate}
+                        dayMarker={mobileNavigation ? undefined : { days: dayTable.completedDays, label: "Día completo" }}
                         onChange={(nextDate) => {
                           setFilterDate(nextDate);
                           setFilterMonth("");
@@ -1859,7 +1981,7 @@ export default function GastosContent() {
                       <DailyExpenseCards expenses={filteredExpenses.filter(row => row._offlineStatus === "pending")} isOnline={isOnline} onEdit={startEditingExpense} onDelete={setExpenseToDelete} />
                     </div>
                   ) : null}
-                  {isExpensesLoading ? (
+                  {showExpensesSkeleton ? (
                     <ExpensesResultsSkeleton />
                   ) : mobileNavigation ? (
                     <DailyExpenseCards
@@ -1872,10 +1994,13 @@ export default function GastosContent() {
                   ) : (
                     <DataTable
                       columns={expenseColumns}
-                      data={filteredExpenses.filter(row => row._offlineStatus !== "pending")}
+                      data={dayTable.tableRows}
+                      getRowId={row => row.id}
+                      rowProps={dayTable.rowProps}
+                      toolbarStart={dayTable.toolbar}
                       pageSize={historySize}
-                      pageSizeOptions={[15, 25, 50, 100]}
-                      serverState={{ pagination: { pageIndex: historyInfo.page - 1, pageSize: historySize }, sorting: historySorting, globalFilter: "", rowCount: historyInfo.totalCount, isLoading: isExpensesLoading,
+                      pageSizeOptions={dayTable.expanded ? undefined : [15, 25, 50, 100]}
+                      serverState={{ pagination: dayTable.expanded ? { pageIndex: 0, pageSize: dayTable.tableRows.length } : { pageIndex: historyInfo.page - 1, pageSize: historySize }, sorting: historySorting, globalFilter: "", rowCount: historyInfo.totalCount, isLoading: showExpensesSkeleton,
                         onPaginationChange: update => {
                           const next = typeof update === "function" ? update({ pageIndex: historyInfo.page - 1, pageSize: historySize }) : update;
                           if (next.pageSize !== historySize) { setHistorySize(next.pageSize); }
@@ -1886,7 +2011,7 @@ export default function GastosContent() {
                         const total = historyInfo.total;
                         return (
                           <TableRow>
-                            <TableCell colSpan={4} className="text-right text-sm font-medium text-muted-foreground">
+                            <TableCell colSpan={orderColumn ? 5 : 4} className="text-right text-sm font-medium text-muted-foreground">
                               {table.getFilteredRowModel().rows.some(row => row.original.refundOriginalAmount != null) ? "Gasto neto" : "Total del filtro"}
                             </TableCell>
                             <TableCell className="font-semibold tabular-nums">

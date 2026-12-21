@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { format } from "date-fns";
 import { useState, useSyncExternalStore } from "react";
 import type { AriaAttributes, FocusEventHandler } from "react";
+import { labelDayButton } from "react-day-picker";
 import { es } from "react-day-picker/locale";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ function DatePicker({
   value,
   onChange,
   className,
+  dayMarker,
   clearable = false,
   disabled = false,
   placeholder = "Seleccionar fecha",
@@ -42,7 +44,7 @@ function DatePicker({
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   onBlur,
-}: { id?: string; value?: string | null; onChange: (value: string) => void; className?: string; clearable?: boolean; disabled?: boolean; placeholder?: string; "aria-label"?: string; "aria-invalid"?: AriaAttributes['aria-invalid']; "aria-describedby"?: string; onBlur?: FocusEventHandler<HTMLInputElement | HTMLButtonElement> }) {
+}: { dayMarker?: { days: ReadonlySet<string>; label: string }; id?: string; value?: string | null; onChange: (value: string) => void; className?: string; clearable?: boolean; disabled?: boolean; placeholder?: string; "aria-label"?: string; "aria-invalid"?: AriaAttributes['aria-invalid']; "aria-describedby"?: string; onBlur?: FocusEventHandler<HTMLInputElement | HTMLButtonElement> }) {
   const [open, setOpen] = useState(false)
   // Match the server during hydration, then use the device's primary pointer.
   const useNativePicker = useSyncExternalStore(
@@ -122,7 +124,18 @@ function DatePicker({
           }}
           locale={es}
           weekStartsOn={0}
+          modifiers={dayMarker ? { marked: (day: Date) => dayMarker.days.has(format(day, "yyyy-MM-dd")) } : undefined}
+          modifiersClassNames={{ marked: "after:absolute after:bottom-0 after:left-1/2 after:z-20 after:size-1.5 after:-translate-x-1/2 after:translate-y-1/2 after:rounded-full after:bg-success after:ring-1 after:ring-background after:pointer-events-none" }}
+          labels={dayMarker ? {
+            labelDayButton: (day, modifiers, options, lib) =>
+              labelDayButton(day, modifiers, options, lib) + (modifiers.marked ? `, ${dayMarker.label}` : ""),
+          } : undefined}
         />
+        {dayMarker && dayMarker.days.size > 0 && (
+          <div className="flex items-center gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+            <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />{dayMarker.label}
+          </div>
+        )}
         {clearable && value ? (
           <div className="border-t border-border p-1">
             <Button

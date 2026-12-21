@@ -49,11 +49,17 @@ export type DataTableServerState = {
   onGlobalFilterChange: (value: string) => void;
 };
 
-export type DataTableProps<TData, TValue = unknown> = { columns: ColumnDef<TData, TValue>[]; data: TData[]; filterColumn?: string; filterGlobal?: boolean; globalFilterFn?: FilterFnOption<TData>; filterPlaceholder?: string; pageSize?: number; pageSizeOptions?: number[]; initialSorting?: SortingState; toolbarStart?: React.ReactNode | ((table: TanTable<TData>) => React.ReactNode); footerRow?: (table: TanTable<TData>) => React.ReactNode; renderMobileRow?: (row: Row<TData>) => React.ReactNode; mobileToolbar?: (table: TanTable<TData>) => React.ReactNode; mobileListLabel?: string; mobileRowSeparator?: boolean; serverState?: DataTableServerState };
+export type DataTableProps<TData, TValue = unknown> = {
+  getRowId?: (row: TData) => string;
+  rowProps?: (row: Row<TData>) => React.ComponentProps<"tr">;
+  columns: ColumnDef<TData, TValue>[]; data: TData[]; filterColumn?: string; filterGlobal?: boolean; globalFilterFn?: FilterFnOption<TData>; filterPlaceholder?: string; pageSize?: number; pageSizeOptions?: number[]; initialSorting?: SortingState; toolbarStart?: React.ReactNode | ((table: TanTable<TData>) => React.ReactNode); footerRow?: (table: TanTable<TData>) => React.ReactNode; renderMobileRow?: (row: Row<TData>) => React.ReactNode; mobileToolbar?: (table: TanTable<TData>) => React.ReactNode; mobileListLabel?: string; mobileRowSeparator?: boolean; serverState?: DataTableServerState
+};
 
 export function DataTable<TData, TValue = unknown>({
   columns,
   data,
+  getRowId,
+  rowProps,
   filterColumn,
   filterGlobal = false,
   globalFilterFn = "includesString",
@@ -77,6 +83,7 @@ export function DataTable<TData, TValue = unknown>({
   const table = useReactTable({
     data,
     columns,
+    getRowId,
     state: { sorting: serverState?.sorting ?? sorting, columnFilters, globalFilter: serverState?.globalFilter ?? globalFilter, pagination: serverState?.pagination ?? pagination },
     onSortingChange: serverState?.onSortingChange ?? setSorting,
     onColumnFiltersChange: setColumnFilters,
@@ -218,7 +225,7 @@ export function DataTable<TData, TValue = unknown>({
               <TableRow><TableCell colSpan={columns.length} className="py-8 text-center text-muted-foreground" role="status">Cargando registros…</TableCell></TableRow>
             ) : table.getRowModel().rows.length ? (
               table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
+                <TableRow key={row.id} {...rowProps?.(row)}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
                       {flexRender(
