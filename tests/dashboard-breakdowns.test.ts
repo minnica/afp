@@ -5,6 +5,7 @@ import { branch, present } from './helpers/financial-fixtures';
 import { routeContext as context } from './helpers/legacy-route-context.ts';
 import { projectCardCycles } from '../src/lib/calculations/cardCycleDates';
 import { formatCompactDate } from '../src/lib/dashboardPresentation';
+import { purchaseOptions } from '../src/lib/dashboardPurchaseOptions';
 const ctx = context("dashboard");
 const card = { id: "card", name: "Tarjeta", usualCutDay: 10 };
 const cycle = (month: number) => ({ id: `cycle-${month}`, cardId: card.id, card, year: 2024, month,
@@ -14,6 +15,44 @@ const cycle = (month: number) => ({ id: `cycle-${month}`, cardId: card.id, card,
 });
 const subscription = { id: "sub", categoryId: "cat1", amount: 100, chargeDay: 20,
   isActive: true, startYear: 2024, startMonth: 1, frequencyMonths: 1, paymentMethod: "CASH" as const };
+
+test('compra de hoy: el menor pago y el mayor plazo usan el corte aplicable, aun al cambiar de año', () => {
+  const period = { ...cycle(12), startDate: '2026-12-11', cutDate: '2027-01-10', dueDate: '2027-01-30',
+    calculatedAmount: 80, statementAmount: null };
+  const later = { ...period, cardId: 'later', card: { name: 'Plazo' }, dueDate: '2027-02-10', calculatedAmount: 500 };
+  const old = { ...later, startDate: '2026-11-11', cutDate: '2026-12-10', dueDate: '2027-01-10', calculatedAmount: 0 };
+  const next = { ...period, startDate: '2027-01-11', cutDate: '2027-02-10', dueDate: '2027-03-10', calculatedAmount: 0 };
+  const { byPayment, byDeadline } = purchaseOptions([old, next, later, period], new Date('2027-01-01T05:59:59Z'));
+  assert.deepEqual(byPayment.map(item => item.cycle.cardId), ['card', 'later']);
+  assert.deepEqual(byDeadline.map(item => item.cycle.cardId), ['later', 'card']);
+  assert.equal(byPayment[0]?.days, 30);
+  assert.equal(byDeadline[0]?.days, 41);
+});
+
+test('compra de hoy: el corte incluye hoy hasta la medianoche de México y el saldo cero es válido', () => {
+  const first = { ...cycle(1), calculatedAmount: 0, statementAmount: null };
+  const following = { ...cycle(2), calculatedAmount: 120, statementAmount: null };
+  const until = new Date('2024-01-11T05:59:59Z');
+  const { byPayment } = purchaseOptions([first, following], until);
+  assert.equal(byPayment.length, 1);
+  assert.equal(byPayment[0]?.amount, 0);
+  assert.equal(byPayment[0]?.cutsToday, true);
+  assert.equal(purchaseOptions([first, following], new Date('2024-01-11T06:00:00Z')).byPayment[0]?.amount, 120);
+  assert.equal(purchaseOptions([{ ...first, statementAmount: 0 }], until).byPayment.length, 0);
+  assert.equal(purchaseOptions([first, { ...following, startDate: first.cutDate }], until).byPayment.length, 0);
+  assert.equal(purchaseOptions([{ ...first, dueDate: first.startDate }], until).byPayment.length, 0);
+});
+
+test('compra de hoy: desempata por el otro criterio sin modificar el orden original', () => {
+  const first = { ...cycle(1), calculatedAmount: 10.01, statementAmount: null };
+  const second = { ...first, cardId: 'two', dueDate: '2024-02-03' };
+  const third = { ...second, cardId: 'three', calculatedAmount: 10.02 };
+  const list = [first, third, second];
+  const result = purchaseOptions(list, new Date('2024-01-03T12:00:00Z'));
+  assert.equal(result.byPayment[0]?.cycle, second);
+  assert.equal(result.byDeadline[0]?.cycle, second);
+  assert.deepEqual(list, [first, third, second]);
+});
 
 test("proyección de cortes: respeta el día de México y no rellena el historial", () => {
   const cards = [{ ...card, usualCutDay: 31, usualDueDay: 5 }];

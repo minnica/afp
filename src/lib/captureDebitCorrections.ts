@@ -36,6 +36,10 @@ export async function correctDebitCapture(tx: Prisma.TransactionClient, movement
     throw new ApiAccessError('Este movimiento ya se corrigió. Revisa su registro en Mi dinero.', 409);
   }
   const expense = posting.expense, snapshot = captureSnapshot(posting.snapshot);
+  if ((input.expenseId !== undefined || input.expectedExpenseUpdatedAt !== undefined)
+      && (!expense || expense.id !== input.expenseId || expense.updatedAt.toISOString() !== input.expectedExpenseUpdatedAt)) {
+    throw new ApiAccessError('El gasto cambió desde que lo abriste. Actualiza la lista y revísalo antes de continuar.', 409);
+  }
   if (posting.kind !== 'DEBIT_EXPENSE' || !expense || expense.userId !== userId || expense.paymentMethod !== 'DEBIT'
       || expense.debitAccountId !== snapshot.fromAccountId || Number(expense.amount) !== Number(snapshot.amount) || day(expense.date) !== snapshot.date
       || expense.refundOriginalAmount != null || expense.subscriptionId || expense.receivableAccountId || expense.payableAccountId || expense.personId

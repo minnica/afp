@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { readFinancialInput } from "@/lib/financialContracts";
 import { getCyclePaymentState, getStoredCycleStatus, parseCycleMoney } from "@/lib/calculations/cardCyclePayments";
 import { mexicoDayNumber } from '@/lib/financialDates';
+import { validDay } from '@/lib/money/dates';
 import { apiResponse as NextResponse, requireApiUser, apiAccessErrorResponse, requireOwnedReferences, ApiAccessError } from "@/lib/apiAuth";
 import { prisma } from "@/lib/prisma";
 import { cycleCreditSelect } from "@/lib/calculations/cardCredits";
@@ -177,6 +178,29 @@ async function alignFollowingCycle(tx: Prisma.TransactionClient, userId: string,
   if (next) await alignCycleStart(tx, userId, next, cycle.cutDate);
 }
 
+// A dashboard projection has no database ID. Rebuild it from this owner's
+// card and previous cut, using the same calendar as the annual view.
+async function projectedDetail(userId: string, cycleId: string, clientDate: string | null) {
+  const match = /^projected:([^:]+):(\d{4})-(0[1-9]|1[0-2])$/.exec(cycleId);
+  if (!match || (clientDate !== null && !validDay(clientDate))) return [];
+  const cardId = match[1]!, year = Number(match[2]), month = Number(match[3]);
+  if (year < 1900 || year > 9998) return [];
+  const card = await prisma.card.findFirst({ where: { id: cardId, userId }, select: cycleSelect.card.select });
+  if (!card) return [];
+  const stored = await prisma.cardCycle.findMany({
+    where: { userId, cardId, OR: [{ year, month }, adjacentCycleMonth(year, month, -1)] },
+    select: { cardId: true, year: true, month: true, cutDate: true },
+  });
+  const now = clientDate ? new Date(`${clientDate}T12:00:00Z`) : new Date();
+  const projection = projectCardCycles([card], stored, year, now).find(item => item.id === cycleId);
+  if (!projection) return [];
+  return [{
+    ...projection, userId, status: 'OPEN' as const, datesConfirmedAt: null,
+    statementAmount: null, paidAt: null, paidAmount: null, postCutCreditAmount: 0,
+    postCutCreditDate: null, postCutCreditNotes: null, notes: null,
+  }];
+}
+
 async function loadCycles(request: Request, generated = false, owner?: string) {
   try {
     const userId = owner ?? (await requireApiUser(request)).id;
@@ -218,7 +242,10 @@ async function loadCycles(request: Request, generated = false, owner?: string) {
       orderBy: [...order, { card: { name: "asc" } }, { id: "asc" }],
     } satisfies Prisma.CardCycleFindManyArgs;
     // Un mes tiene como máximo un ciclo por tarjeta. Solo se pagina el historial.
-    const { cycles, ...pageInfo } = cycleId || month !== null
+    const projected = cycleId?.startsWith("projected:");
+    const { cycles, ...pageInfo } = projected && cycleId
+      ? { cycles: await projectedDetail(userId, cycleId, searchParams.get("clientDate")) }
+      : cycleId || month !== null
       ? { cycles: await prisma.cardCycle.findMany(query) }
       : await prisma.$transaction(async tx => {
           const totalCount = await tx.cardCycle.count({ where });
@@ -237,7 +264,7 @@ async function loadCycles(request: Request, generated = false, owner?: string) {
       prisma.subscription.findMany({ where: { ...subscriptionHistoryWhere(userId, windows), cardId: { in: cycles.map(cycle => cycle.cardId) } }, select: { ...cycleSubscriptionSelect, charges: { ...cycleSubscriptionSelect.charges, where: { OR: monthRanges } } } }),
       prisma.installmentPurchase.findMany({ where: { userId, id: { in: purchaseIds.map(item => item.id) } }, select: cyclePurchaseSelect }),
       // Una consulta para los predecesores de todos los ciclos, sin N+1.
-      previousCycleReferences(prisma, userId, cycles.map(cycle => cycle.id)),
+      projected ? [] : previousCycleReferences(prisma, userId, cycles.map(cycle => cycle.id)),
     ]);
     const context = [...cycles, ...previous.map(item => ({ ...cycles.find(cycle => cycle.cardId === item.cardId)!, ...item }))];
 

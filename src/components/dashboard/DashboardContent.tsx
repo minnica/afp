@@ -1,5 +1,6 @@
 "use client";
-import type { Dashboard } from "@/lib/uiTypes";
+import BuyToday from "./BuyToday";
+import PaymentBreakdown, { type PaymentCycle } from "./PaymentBreakdown";
 import CyclePeriodHelp from "@/components/dashboard/CyclePeriodHelp";
 import { Button } from "@/components/ui/button";
 import { useDashboard } from "@/components/dashboard/DashboardProvider";
@@ -208,6 +209,7 @@ export default function DashboardContent() {
           </Alert>
         ) : null}
 
+        {dashboard && <BuyToday dashboard={dashboard} today={now} />}
         <Card className="rounded-2xl border-border bg-card">
           <CardHeader>
             <div className="flex items-center justify-center gap-1">
@@ -253,8 +255,6 @@ export default function DashboardContent() {
   );
 }
 
-
-type PaymentCycle = Dashboard["cycles"][number] | NonNullable<Dashboard["projectedCycles"]>[number];
 
 function DesktopDeadline({ cycle, today }: { cycle: PaymentCycle; today: Date }) {
   const deadline = getDashboardDeadline(cycle, today);
@@ -379,6 +379,7 @@ function PaymentsTable({ items, today, mobile }: { items: PaymentCycle[]; today:
                 <dd className="mt-1 text-sm font-semibold">{deadline}</dd>
               </div>
             </dl>
+            <PaymentBreakdown cycle={cycle} className="mt-3 min-h-11 w-full" />
           </div>
         ))}
       </div>
@@ -397,12 +398,15 @@ function PaymentsTable({ items, today, mobile }: { items: PaymentCycle[]; today:
                 </span>
               </TableHead>
               <TableHead className="pl-4">Estado</TableHead>
+              <TableHead className="w-px text-center">Desglose</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {payments.map(({ card, cycle, payment, status, source, partial, deadline }) => (
               <TableRow key={cycle.id}>
-                <TableCell className={cn("font-medium", getPayrollAccentClass(cycle.dueDate))}>{card.name}</TableCell>
+                <TableCell className={cn("font-medium whitespace-normal wrap-anywhere", getPayrollAccentClass(cycle.dueDate))}>
+                  {card.name}
+                </TableCell>
                 <TableCell className="whitespace-normal">
                   <p className="text-base font-semibold tabular-nums">{formatMoney(payment.amount)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{source}</p>
@@ -412,6 +416,9 @@ function PaymentsTable({ items, today, mobile }: { items: PaymentCycle[]; today:
                 <TableCell className="bg-(--notice-card)/5 px-4">{deadline}</TableCell>
                 <TableCell className="pl-4">
                   <Badge variant="outline" className={getStatusBadgeClass(status)}>{getStatusLabel(status)}</Badge>
+                </TableCell>
+                <TableCell className="text-center">
+                  <PaymentBreakdown cycle={cycle} className="min-h-8" />
                 </TableCell>
               </TableRow>
             ))}

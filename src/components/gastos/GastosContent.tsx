@@ -1,6 +1,8 @@
 "use client";
 import { isLocalDataClosed, localDataGeneration, writeFinancialBootstrap } from "@/lib/localFinancialData";
 import AutomaticRecordingLink from "@/components/configuracion/AutomaticRecordingLink";
+import CaptureDebitCorrection from "@/components/configuracion/CaptureDebitCorrection";
+import { expenseWithdrawalSource, type ExpenseWithdrawalSource } from "@/lib/expenseWithdrawal";
 import CaptureStatus from "@/components/gastos/CaptureStatus";
 import { useExpenseDayOrder } from "@/components/gastos/ExpenseDayOrder";
 import { forgetPurchase, reopenExpenseDay } from "@/lib/expenseDayOrder";
@@ -44,7 +46,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { CalendarPlus, CircleCheck, Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
+import { Banknote, CalendarPlus, CircleCheck, Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -200,7 +202,7 @@ export default function GastosContent() {
   const [user, setUser] = useState<User | null>(null);
   const [categories, setCategories] = useState<NamedRecord[]>([]);
   const [cards, setCards] = useState<FinancialCard[]>([]);
-  const [moneyAccounts, setMoneyAccounts] = useState<NamedRecord[]>([]);
+  const [moneyAccounts, setMoneyAccounts] = useState<UiResponse<"gastos/bootstrap">["moneyAccounts"]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [historySize, setHistorySize] = useState(100);
   const [historySorting, setHistorySorting] = useState<SortingState>([{ id: "date", desc: true }]);
@@ -266,6 +268,8 @@ export default function GastosContent() {
 
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState("");
+  const [withdrawalSource, setWithdrawalSource] = useState<ExpenseWithdrawalSource | null>(null);
+  const [editingWithdrawal, setEditingWithdrawal] = useState(false);
   const [editDate, setEditDate] = useState("");
   const [editPaymentMethod, setEditPaymentMethod] = useState("CASH");
   const [editCardId, setEditCardId] = useState("");
@@ -782,6 +786,8 @@ export default function GastosContent() {
 
   function startEditingExpense(expense: ExpenseRow) {
     setEditingExpenseId(expense.id);
+    setWithdrawalSource(expenseWithdrawalSource(expense));
+    setEditingWithdrawal(false);
     setEditDate(toDateInputValue(expense.date));
     setEditPaymentMethod(expense.paymentMethod);
     setEditDebitAccountId(expense.debitAccountId || "");
@@ -802,6 +808,8 @@ export default function GastosContent() {
   function cancelEditingExpense() {
     setEditDialogOpen(false);
     setEditingExpenseId("");
+    setWithdrawalSource(null);
+    setEditingWithdrawal(false);
     setEditRefunded(false);
     setEditDate("");
     setEditPaymentMethod("CASH");
@@ -811,6 +819,18 @@ export default function GastosContent() {
     setEditCategoryId("");
     setEditNotes("");
     setEditSubscriptionId("NONE");
+  }
+
+  async function finishWithdrawal() {
+    if (!user || !withdrawalSource) return;
+    forgetPurchase(user.id, { id: withdrawalSource.expenseId, date: withdrawalSource.date });
+    cancelEditingExpense();
+    try {
+      await loadExpenses(user.id, { force: true, mutationCompleted: true });
+      toast.success("Retiro registrado. Puedes verlo en Mi dinero.");
+    } catch {
+      setError("El retiro se guardó. Recarga la lista para actualizar los gastos.");
+    }
   }
 
   async function updateExpense() {
@@ -1565,11 +1585,28 @@ export default function GastosContent() {
       </AlertDialog>
 
       <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!open && !isUpdating) cancelEditingExpense(); }}>
-        <DialogContent onCloseAutoFocus={restoreFocus} className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent onCloseAutoFocus={restoreFocus} showCloseButton={!isUpdating} className={`max-h-[90dvh] overflow-y-auto ${editingWithdrawal ? "sm:max-w-md" : "sm:max-w-2xl"}`}>
+          {editingWithdrawal && withdrawalSource && user ? <>
+            <DialogHeader>
+              <DialogTitle>Retiro de efectivo</DialogTitle>
+              <DialogDescription>{withdrawalSource.fromName} · {formatExpenseDate(withdrawalSource.date)} · {formatMoney(withdrawalSource.amount)}</DialogDescription>
+            </DialogHeader>
+            <CaptureDebitCorrection withdrawal={withdrawalSource} accounts={moneyAccounts} userId={user.id}
+              busy={isUpdating} setBusy={setIsUpdating} onCancel={() => setEditingWithdrawal(false)} onSaved={finishWithdrawal} />
+          </> : <>
           <DialogHeader>
             <DialogTitle>Editar gasto</DialogTitle>
             <DialogDescription className="sr-only">Actualiza los datos y guarda los cambios.</DialogDescription>
           </DialogHeader>
+
+          {withdrawalSource && <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/50 p-3">
+            <div className="flex items-center gap-2">
+              <Banknote aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+              <p className="text-sm font-medium">¿Fue un retiro en efectivo?</p>
+            </div>
+            <Button type="button" variant="outline" className="min-h-11 w-full sm:w-auto" disabled={isUpdating || !isOnline}
+              onClick={() => setEditingWithdrawal(true)}>Sí, fue un retiro</Button>
+          </div>}
 
           <fieldset disabled={isUpdating} className="grid min-w-0 gap-4 md:grid-cols-2">
             <div className="space-y-2">
@@ -1711,6 +1748,7 @@ export default function GastosContent() {
               {isUpdating ? "Guardando..." : "Guardar cambios"}
             </Button>
           </DialogFooter>
+          </>}
         </DialogContent>
       </Dialog>
 

@@ -71,6 +71,7 @@ export interface SourceModules {
   'src/app/api/cards/route.ts': typeof import('../../src/app/api/cards/route');
   'src/app/api/dashboard/route.ts': typeof import('../../src/app/api/dashboard/route');
   'src/app/api/expenses/route.ts': typeof import('../../src/app/api/expenses/route');
+  'src/app/api/gastos/bootstrap/route.ts': typeof import('../../src/app/api/gastos/bootstrap/route');
   'src/app/api/installment-purchases/route.ts': typeof import('../../src/app/api/installment-purchases/route');
   'src/app/api/notice-dismissals/route.ts': typeof import('../../src/app/api/notice-dismissals/route');
   'src/app/api/subscription-charges/route.ts': typeof import('../../src/app/api/subscription-charges/route');

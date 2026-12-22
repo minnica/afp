@@ -20,7 +20,7 @@ import { buildCardUsageWaivers, buildCurrentCardUsageWaivers, buildCardUsageWaiv
 import { cycleCreditSelect } from "@/lib/calculations/cardCredits";
 import { getSubscriptionStatementAmount } from "@/lib/calculations/subscriptionStatements";
 import { isSubscriptionChargeResolved } from "@/lib/subscriptionCharges";
-import { mexicoDayNumber } from '@/lib/financialDates';
+import { bankDay, mexicoDayNumber } from '@/lib/financialDates';
 import { validDay } from '@/lib/money/dates';
 import { getCyclePeriodWarnings } from "@/lib/calculations/cycleDataQuality";
 import {
@@ -457,6 +457,31 @@ function buildCardMonthlyComparison({ cyclesWithAmounts, cards, currentYear, cur
   };
 }
 
+// Una compra de hoy puede corresponder a enero aunque se consulte diciembre
+// u otro año. Estas proyecciones quedan fuera de los totales anuales.
+async function projectTodayOutsideYear(
+  userId: string, cards: Parameters<typeof projectCardCycles>[0], cycles: DCycle[], selectedYear: number, now: Date,
+) {
+  const today = mexicoDayNumber(now);
+  const local = new Date(today);
+  const year = local.getUTCFullYear();
+  const years = (local.getUTCMonth() === 11 ? [year, year + 1] : [year]).filter(y => y !== selectedYear);
+  if (!years.length) return [];
+  const coversToday = (cycle: FinancialCycle) => bankDay(cycle.startDate) <= today && today <= bankDay(cycle.cutDate);
+  const covered = new Set(cycles.filter(coversToday).map(c => c.cardId));
+  const missing = cards.filter(card => !covered.has(card.id));
+  if (!missing.length) return [];
+
+  // Al consultar otro año, el corte anterior puede estar liquidado y fuera
+  // de la ventana cargada. Respetar su fecha real al proyectar el siguiente.
+  const window = dashboardWindow(local, true);
+  const cuts = selectedYear === year ? cycles : await prisma.cardCycle.findMany({
+    where: { userId, cardId: { in: missing.map(c => c.id) }, cutDate: { gte: window.start, lt: window.end } },
+    select: { cardId: true, year: true, month: true, cutDate: true },
+  });
+  return years.flatMap(y => projectCardCycles(missing, cuts, y, now)).filter(coversToday);
+}
+
 export async function loadDashboard(request: Request, summary = false) {
   try {
     const user = await requireApiUser(request);
@@ -487,7 +512,9 @@ export async function loadDashboard(request: Request, summary = false) {
       where: { userId, id: { in: [...cycleIds.map(item => item.id), ...nuRefs.cycleIds] } }, select: dashboardCycleSelect,
       orderBy: [{ year: "asc" }, { month: "asc" }],
     });
-    const windows = [window, dashboardWindow(new Date(mexicoDayNumber(now)), true), ...cardCycles.map(cycle => monthWindow(cycle.startDate, cycle.cutDate))];
+    const todayProjections = summary ? [] : await projectTodayOutsideYear(userId, cards, cardCycles, currentYear, now);
+    const ranges = [...cardCycles, ...todayProjections];
+    const windows = [window, dashboardWindow(new Date(mexicoDayNumber(now)), true), ...ranges.map(cycle => monthWindow(cycle.startDate, cycle.cutDate))];
     const noticeMonthStart = getMonthStart(new Date(mexicoDayNumber(now)));
     const noticeMonthEnd = getMonthEnd(new Date(mexicoDayNumber(now) + 2 * 86400000));
     const monthRanges = windows.map(item => ({ month: { gte: item.start.toISOString().slice(0, 7), lt: item.end.toISOString().slice(0, 7) } }));
@@ -502,7 +529,7 @@ export async function loadDashboard(request: Request, summary = false) {
       payables,
     ] = await Promise.all([
       prisma.dailyExpense.findMany({
-        where: { userId, OR: [cycleExpenseWhere(userId, cardCycles, window), { id: { in: nuRefs.expenseIds } }] },
+        where: { userId, OR: [cycleExpenseWhere(userId, ranges, window), { id: { in: nuRefs.expenseIds } }] },
         select: dashboardExpenseSelect,
       }),
       prisma.subscription.findMany({
@@ -589,11 +616,12 @@ export async function loadDashboard(request: Request, summary = false) {
 
     // La ventana anual ya incluye diciembre anterior para los cargos de enero.
     // Mantener las proyecciones fuera de los avisos y del consumo vigente.
-    const projectedCycles = projectCardCycles(cards, cardCycles, currentYear, now).map(cycle => {
+    const projectedAmount = (cycle: ReturnType<typeof projectCardCycles>[number]) => {
       const { calculatedAmount, cashContributionsAmount } = amountsFor(cycle);
       return { ...cycle, card: { id: cycle.card.id, name: cycle.card.name },
         calculatedAmount, cashContributionsAmount, statementAmount: null };
-    });
+    };
+    const projectedCycles = projectCardCycles(cards, cardCycles, currentYear, now).map(projectedAmount);
     const comparisonCycles = [...cyclesWithAmounts, ...projectedCycles];
 
     const monthlyExpenses = getExpensesForMonth(currentYear, currentMonth);
@@ -733,6 +761,7 @@ export async function loadDashboard(request: Request, summary = false) {
       payments,
       cycles: cyclesWithAmounts,
       projectedCycles,
+      todayProjections: todayProjections.map(projectedAmount),
       monthlySummary: {
         incomeTotal,
         dailyExpensesTotal,

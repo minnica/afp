@@ -201,6 +201,8 @@ const expensesExpensesItemCaptureMovementsItemEventsItemSchema = z.object({
 
 const expensesExpensesItemCaptureMovementsItemSchema = z.object({
   "id": z.string(),
+  "parserKey": z.string().nullish(),
+  "reason": z.string().optional(),
   "events": z.array(expensesExpensesItemCaptureMovementsItemEventsItemSchema)
 }).passthrough();
 
@@ -304,15 +306,6 @@ const gastosBootstrapExpensesItemPayableAccountSchema = z.object({
   "concept": z.string()
 }).passthrough();
 
-const gastosBootstrapExpensesItemCaptureMovementsItemEventsItemSchema = z.object({
-  "sourcePackage": z.string()
-}).passthrough();
-
-const gastosBootstrapExpensesItemCaptureMovementsItemSchema = z.object({
-  "id": z.string(),
-  "events": z.array(gastosBootstrapExpensesItemCaptureMovementsItemEventsItemSchema)
-}).passthrough();
-
 const gastosBootstrapExpensesItemDebitAccountSchema = z.object({
   "name": z.string(),
   "id": z.string()
@@ -345,7 +338,7 @@ const gastosBootstrapExpensesItemSchema = z.object({
   "subscription": z.union([z.null(), gastosBootstrapExpensesItemSubscriptionSchema]),
   "receivableAccount": z.union([z.null(), gastosBootstrapExpensesItemReceivableAccountSchema]),
   "payableAccount": z.union([z.null(), gastosBootstrapExpensesItemPayableAccountSchema]),
-  "captureMovements": z.array(gastosBootstrapExpensesItemCaptureMovementsItemSchema),
+  "captureMovements": z.array(expensesExpensesItemCaptureMovementsItemSchema),
   "debitAccount": z.union([z.null(), gastosBootstrapExpensesItemDebitAccountSchema])
 }).passthrough();
 
@@ -1043,6 +1036,7 @@ const dashboardImportantNoticesItemSchema = z.object({
 
 const dashboardSchema = z.object({
   "projectedCycles": financialReadSchemas.dashboard.shape.projectedCycles,
+  "todayProjections": financialReadSchemas.dashboard.shape.todayProjections,
   "payments": z.array(dashboardPaymentsItemSchema),
   "cycles": z.array(dashboardPaymentsItemPreviousPaymentSchema),
   "monthlySummary": dashboardMonthlySummarySchema,

@@ -21,9 +21,10 @@ function formatShortDate(dateString?: string | null) {
   return format(new Date(dateString.slice(0, 10) + "T12:00:00"), "d MMM", { locale: es });
 }
 
-export default function CycleBreakdown({ cycle }: { cycle: Cycle }) {
+export default function CycleBreakdown({ cycle, showEstimateSummary = true }: { cycle: Cycle; showEstimateSummary?: boolean }) {
   const isMobile = useIsMobile();
   const hasCredits = Number(cycle.creditsAmount || 0) > 0;
+  const showCalculation = showEstimateSummary || hasCredits || cycle.statementAmount != null || Number(cycle.postCutCreditAmount) > 0;
   const warnings = cycle.dataWarnings || [];
   const explanation = "El cálculo incluye los gastos registrados y las cuotas y suscripciones previstas; los importes conciliados usan su referencia bancaria. Una diferencia pendiente requiere revisar el estado de cuenta.";
   return (
@@ -42,7 +43,7 @@ export default function CycleBreakdown({ cycle }: { cycle: Cycle }) {
           </BreakdownHelp>
         )}
       </div>
-      {isMobile ? (
+      {showCalculation && (isMobile ? (
         <div className="space-y-3">
           <dl className="space-y-2">
             <div className="flex items-baseline justify-between gap-3">
@@ -100,8 +101,8 @@ export default function CycleBreakdown({ cycle }: { cycle: Cycle }) {
             <dd className="font-semibold">{formatMoney(cycle.difference)}</dd>
           </div>}
         </dl>
-      )}
-      {!isMobile && <p className="text-xs text-muted-foreground">
+      ))}
+      {showCalculation && !isMobile && <p className="text-xs text-muted-foreground">
         {explanation}
       </p>}
       {Number(cycle.postCutCreditAmount) > 0 && <dl className="flex flex-col gap-2 text-sm">

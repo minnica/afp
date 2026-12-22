@@ -15,7 +15,7 @@ test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !conne
     '@supabase/supabase-js': { createClient: () => ({ auth: { getUser: async (token: string) => ({ data: { user: [user, other].find(item => item.id === token) || null } }) } }) },
   }, { console });
   const call = (route: string, query = '', owner = user) => testHandler(record(load(`src/app/api/${route}/route`)).GET)({
-    url: `http://localhost/api/${route}?clientDate=2026-10-29&${query}`, headers: new Headers({ authorization: `Bearer ${owner.id}` }),
+    url: `http://localhost/api/${route}?${query}&clientDate=2026-10-29`, headers: new Headers({ authorization: `Bearer ${owner.id}` }),
   });
   try {
     const category = await db.category.create({ data: { userId: user.id, name: 'Comida' } });
@@ -185,7 +185,8 @@ test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !conne
       const { id: cardId } = await db.card.create({ data: { userId, name: 'Tarjeta de prueba', usualCutDay: 10, usualDueDay: 5 } });
       const data = { userId, cardId, categoryId };
       await db.cardCycle.create({ data: { userId, cardId, year: 2026, month: 12, datesConfirmedAt: new Date('2026-12-12'),
-        startDate: new Date('2026-11-11'), cutDate: new Date('2026-12-12'), dueDate: new Date('2027-01-05'), statementAmount: 50 } });
+        startDate: new Date('2026-11-11'), cutDate: new Date('2026-12-12'), dueDate: new Date('2027-01-05'),
+        statementAmount: 50, paidAmount: 50, paidAt: new Date('2026-12-18') } });
       await db.dailyExpense.createMany({ data: [
         { ...data, paymentMethod: 'CARD', concept: 'Ya en diciembre', date: new Date('2026-12-12'), amount: 50 },
         { ...data, paymentMethod: 'CARD', concept: 'Después del corte', date: new Date('2026-12-13'), amount: 45.23 },
@@ -206,6 +207,23 @@ test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !conne
       assert.equal(january?.cutDate.slice(0, 10), '2027-01-10');
       assert.equal(january?.dueDate.slice(0, 10), '2027-02-05');
       assert.equal(january?.calculatedAmount, 175.23);
+      assert.ok(january);
+      const detailQuery = `cycleId=${encodeURIComponent(january.id)}&clientDate=2026-12-20`;
+      const detailSchema = uiResponseSchemas['card-cycles'].options[0];
+      const detail = detailSchema.parse((await call('card-cycles', detailQuery, other)).body);
+      assert.ok(detail.cycle);
+      assert.equal(detail.cycle.calculatedAmount, january.calculatedAmount);
+      assert.equal(detail.cycle.startDate, january.startDate);
+      assert.deepEqual(detail.cycle.includedExpenses?.map(e => e.concept), ['Después del corte']);
+      assert.deepEqual(detail.cycle.includedSubscriptions?.map(s => s.amount), [30]);
+      assert.deepEqual(detail.cycle.includedPurchases?.map(p => [p.currentMonth, p.amount]), [[2, 100]]);
+      assert.equal((await call('card-cycles', detailQuery, user)).body.cycle, null);
+      const december = await load('src/app/api/dashboard/route.ts').GET({ ...request, url: request.url.replace('year=2027', 'year=2026') });
+      const inDecember = uiResponseSchemas.dashboard.parse(december.body);
+      assert.equal(inDecember.todayProjections?.find(c => c.id === january.id)?.calculatedAmount, 175.23);
+      const future = await load('src/app/api/dashboard/route.ts').GET({ ...request, url: request.url.replace('year=2027', 'year=2029') });
+      const today = uiResponseSchemas.dashboard.parse(future.body).todayProjections;
+      assert.deepEqual(today, [january]);
       assert.equal(result.projectedCycles?.[1]?.calculatedAmount, 0);
       assert.equal(result.projectedCycles?.[2]?.calculatedAmount, 30);
       assert.equal(result.cardMonthlyComparisonByMonth[0]?.data[0]?.currAmount, 175.23);
@@ -218,6 +236,11 @@ test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !conne
       const saved = await db.cardCycle.create({ data: { userId, cardId, year: 2027, month: 1,
         startDate: new Date('2026-12-13'), cutDate: new Date('2027-01-11'), dueDate: new Date('2027-02-06') } });
       const updated = await read();
+      assert.equal((await call('card-cycles', detailQuery, other)).body.cycle, null);
+      const stored = detailSchema.parse((await call('card-cycles', `cycleId=${saved.id}`, other)).body);
+      assert.ok(stored.cycle);
+      assert.equal(stored.cycle.calculatedAmount, january.calculatedAmount);
+      assert.equal(stored.cycle.includedPurchases?.[0]?.currentMonth, 2);
       assert.equal(updated.cycles.find(c => c.id === saved.id)?.calculatedAmount, 175.23);
       assert.equal(updated.projectedCycles?.length, 11);
       assert.equal(updated.projectedCycles?.[0]?.month, 2);

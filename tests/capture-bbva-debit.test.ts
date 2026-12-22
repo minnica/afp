@@ -11,6 +11,26 @@ import { PrismaClient } from '@prisma/client';
 import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { expenseWithdrawalSource } from '../src/lib/expenseWithdrawal';
+import { uiResponseSchemas } from '../src/lib/uiResponseSchemas';
+import type { ExpenseRow } from '../src/lib/uiTypes';
+
+test('Editar gasto solo ofrece retiro para un cargo genérico identificado y sin vínculos', () => {
+  const movement = { id: 'notice', parserKey: 'bbva.account-charge.es.v1', reason: 'BBVA_DEBIT_AUTOMATIC' };
+  const expense: ExpenseRow = {
+    id: 'expense', paymentMethod: 'DEBIT', debitAccountId: 'bank', date: '2026-10-25', concept: 'Nombre editado',
+    updatedAt: '2026-10-26T12:34:56.000Z', amount: '187.50', categoryId: 'category', captureMovements: [movement],
+  };
+  assert.equal(expenseWithdrawalSource(expense)?.movementId, movement.id);
+  const blocked: Partial<ExpenseRow>[] = [
+    { captureMovements: [] }, { captureMovements: [movement, movement] }, { captureMovements: [{ ...movement, reason: 'USER_LINKED' }] },
+    { captureMovements: [{ ...movement, parserKey: 'bbva.debit-purchase.es.v1' }] },
+    { paymentMethod: 'CASH' }, { paymentMethod: 'CARD' }, { debitAccountId: null }, { _offlineStatus: 'pending' },
+    { refundOriginalAmount: 300 }, { cashContributionAmount: '1' }, { reconciledAt: '2026-10-26' },
+    { subscriptionId: 'sub' }, { receivableAccountId: 'recv' }, { payableAccountId: 'debt' }, { personId: 'person' },
+  ];
+  for (const change of blocked) assert.equal(expenseWithdrawalSource({ ...expense, ...change }), null);
+});
 
 const { interpretCapture } = sparseCalculations(sourceLoader()('src/lib/captureParsers.ts'));
 const notice = (body: unknown, extra = {}) => ({ sourcePackage: 'com.bancomer.mbanking', postedAt: '2026-10-26T04:06:00Z', receivedAt: '2026-10-26T04:07:00Z', fields: { 'android.title': 'BBVA', 'android.text': body, ...extra } });
@@ -132,6 +152,34 @@ test('BBVA: regla, efecto financiero, corrección e idempotencia con PostgreSQL'
       await assert.rejects(correct(present(row).id, { kind: 'TRANSFER', toAccountId: destination.id }), e => objectValue(e).status === 409);
     });
     const cash = await db.moneyAccount.create({ data: { userId: present(user).id, name: 'Efectivo ficticio', kind: 'CASH', openingBalance: 1000, asOf: new Date('2026-10-24'), baseline: {} } });
+    await t.test('Gastos ofrece el retiro al abrir y al filtrar, comprueba la versión y lo confirma una sola vez', async () => {
+      const row = present(await send(make('800.00')));
+      const query = 'startDate=2026-10-25&endDate=2026-10-25&pageSize=100';
+      const history = load('src/app/api/expenses/route.ts');
+      const bootstrap = load('src/app/api/gastos/bootstrap/route.ts');
+      const initial = uiResponseSchemas['gastos/bootstrap'].parse((await bootstrap.GET(request(query))).body);
+      const read = async () => uiResponseSchemas.expenses.parse((await history.GET(request(query))).body);
+      const original = present(initial.expenses.find(e => e.id === row.expenseId));
+      const source = present(expenseWithdrawalSource(original));
+      assert.equal(source.movementId, row.id);
+      assert.equal(initial.moneyAccounts.find(a => a.id === cash.id)?.kind, 'CASH');
+      assert.deepEqual(expenseWithdrawalSource(present((await read()).expenses.find(e => e.id === row.expenseId))), source);
+      const input = { id: source.movementId, action: 'correctDebitType', expenseId: source.expenseId, expectedExpenseUpdatedAt: source.expectedExpenseUpdatedAt,
+        correction: { kind: 'WITHDRAWAL', cashAccountId: cash.id, cashAmount: '800.00' } };
+      const submit = (body: unknown) => processing.resolveCaptureMovement(db, present(user).id, body);
+      const bankBefore = await balance(bbva.id), cashBefore = await balance(cash.id);
+      await assert.rejects(submit({ ...input, expenseId: 'otro' }), e => objectValue(e).status === 409);
+      await db.dailyExpense.update({ where: { id: source.expenseId }, data: { notes: 'Cambio en otra sesión', updatedAt: new Date(Date.parse(source.expectedExpenseUpdatedAt) + 1000) } });
+      await assert.rejects(submit(input), e => objectValue(e).status === 409);
+      assert.equal(await balance(cash.id), cashBefore);
+      const refreshed = present((await read()).expenses.find(e => e.id === source.expenseId));
+      const current = { ...input, expectedExpenseUpdatedAt: refreshed.updatedAt };
+      await submit(current);
+      await submit(current);
+      assert.equal((await read()).expenses.some(e => e.id === source.expenseId), false);
+      assert.equal(await balance(bbva.id), bankBefore);
+      assert.equal(await balance(cash.id), cashBefore + 800);
+    });
     await t.test('corregir a retiro abona efectivo una vez, conserva el descuento y separa la comisión', async () => {
       for (const [total, received] of [['550.75', '550.75'], ['501.47', '500.00']] as const) {
         const row = present(await send(make(total))), fromBefore = await balance(bbva.id), cashBefore = await balance(cash.id);

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 
 const expenseSelect = {
   reconciledAt: true,
-  captureMovements: { select: { id: true, events: { select: { sourcePackage: true } } } },
+  captureMovements: { select: { id: true, parserKey: true, reason: true, events: { select: { sourcePackage: true } } } },
   reconciliationStatus: true,
   id: true,
   userId: true,

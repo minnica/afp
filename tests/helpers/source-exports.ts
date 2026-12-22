@@ -69,6 +69,7 @@ export const sourceExports = {
   'src/app/api/cards/route.ts': { 'GET': 'function', 'POST': 'function', 'DELETE': 'function', 'PATCH': 'function' },
   'src/app/api/dashboard/route.ts': { 'GET': 'function' },
   'src/app/api/expenses/route.ts': { 'GET': 'function', 'POST': 'function', 'DELETE': 'function', 'PATCH': 'function' },
+  'src/app/api/gastos/bootstrap/route.ts': { 'GET': 'function' },
   'src/app/api/installment-purchases/route.ts': { 'GET': 'function', 'POST': 'function', 'DELETE': 'function', 'PATCH': 'function' },
   'src/app/api/notice-dismissals/route.ts': { 'GET': 'function', 'POST': 'function', 'DELETE': 'function' },
   'src/app/api/subscription-charges/route.ts': { 'GET': 'function', 'POST': 'function' },
