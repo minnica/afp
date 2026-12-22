@@ -7,7 +7,7 @@ type BalanceReference = { id: string; asOf: DateValue; openingBalance: MoneyValu
 import { Prisma } from '@prisma/client';
 import { day, addDays, todayInMexico } from '@/lib/money/dates';
 import { yieldHistory, ruleAt, dailyYieldCents, roundedYieldCents, paysOn, isRecordedYield } from '@/lib/money/yieldRules';
-export function resolveRoute(data: CalculationData, keys: (string | false | null)[], fallback: MoneyRoute = {}) {
+export function resolveRoute(data: Pick<CalculationData, 'routes'>, keys: (string | false | null)[], fallback: MoneyRoute = {}) {
   for (const key of keys) { const route = data.routes.find(r => r.key === key); if (route) return route; }
   return fallback;
 }

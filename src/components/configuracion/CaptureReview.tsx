@@ -71,6 +71,11 @@ function CaptureInbox({ userId, configuration, view, cardId, onCardChange }: { u
           <ItemTitle className="line-clamp-none w-full break-words text-sm">{p.merchant || movement.events[0]?.fields?.["android.title"] || (movement.kind === "PAYMENT" ? "Pago de tarjeta" : "Notificación por identificar")}</ItemTitle>
           <ItemDescription className="line-clamp-none">{card || "Tarjeta sin identificar"} · {date(p.date)} · {captureSources[movement.events[0]?.sourcePackage ?? ""] || "Notificación"}</ItemDescription>
           <ItemDescription className="line-clamp-none">{captureReasons[movement.reason] || "Revisa los datos del aviso."}</ItemDescription>
+          {movement.reason === "BBVA_PAYMENT_ALREADY_RECORDED" && p.recordedPayments?.map(payment => (
+            <ItemDescription key={payment.key} className="font-medium text-foreground">
+              {payment.cardName} · Pago del {date(payment.date)}
+            </ItemDescription>
+          ))}
           {movement.reason === "BANK_FALLBACK_WAIT" && movement.fallbackDueAt && <ItemDescription className="line-clamp-none">Espera hasta las {new Intl.DateTimeFormat("es-MX", { timeZone: "America/Mexico_City", hour: "numeric", minute: "2-digit" }).format(new Date(movement.fallbackDueAt))}. Guardar cambios o descartar detiene la espera.</ItemDescription>}
           {movement.originalExpenseId && !movement.expenseId && !["TRANSFER", "WITHDRAWAL", "CARD_PAYMENT"].includes(movement.proposal?.moneyKind ?? "") && movement.status !== "CONVERTED" && <ItemDescription>El gasto fue eliminado. Este aviso no volverá a crearlo.</ItemDescription>}
         </ItemContent>

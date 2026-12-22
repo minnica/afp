@@ -28,6 +28,7 @@ export const captureProposalSchema = z.object({
   fromAccountId: text, toAccountId: text, moneyPolicyId: text, moneyKind: text,
   payableAccountId: text,
   paymentPolicyId: text, paymentEvidence: text, paymentCoverage: text,
+  recordedPayments: z.array(z.object({ key: z.string(), cardId: z.string(), cardName: z.string(), date: z.string() })).optional(),
   statementMonth: number, statementYear: number, statementConcept: text,
   uberReceipt: z.object({ tripAt: z.string(), updated: z.boolean(), tipAmount: z.string().optional(),
     expenseVersion: z.string().optional() }).optional(),

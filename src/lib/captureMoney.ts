@@ -14,7 +14,7 @@ import { day, todayInMexico } from '@/lib/money/dates';
 import { getCyclePaymentAmounts } from '@/lib/calculations/cardCyclePayments';
 import { mutateMoney } from '@/lib/money/service';
 import { payableCaptureCandidates, bbvaDebitEvidence } from './capturePayables';
-import { cents } from '@/lib/money/sources';
+import { cents, resolveRoute } from '@/lib/money/sources';
 
 const text = z.string().trim().min(1).max(160);
 const inputSchema = z.object({ fromAccountId: text, toAccountId: text.optional(), amount: captureAmount, date: captureDate, concept: text, categoryId: text.optional(), payableAccountId: text.optional(), currency: z.literal('MXN'), distinct: z.boolean().default(false) }).strict();
@@ -75,8 +75,12 @@ function sourceKey(event: CaptureEvent) { return captureHash(JSON.stringify([eve
 async function sameSourcePosting(tx: Prisma.TransactionClient, movement: Movement, event: CaptureEvent) {
   return tx.captureMoneyPosting.findUnique({ where: { userId_sourceKey: { userId: movement.userId, sourceKey: sourceKey(event) } } });
 }
+function duplicateWindow(date: string) {
+  const start = Date.parse(`${date}T00:00:00Z`);
+  return { gte: new Date(start - 86400000), lte: new Date(start + 2 * 86400000 - 1) };
+}
 async function duplicateCandidates(tx: Prisma.TransactionClient, userId: string, kind: string, values: z.output<typeof inputSchema>, event?: CaptureEvent) {
-  const date = new Date(`${values.date}T00:00:00Z`), window = { gte: new Date(date.getTime() - 86400000), lte: new Date(date.getTime() + 2 * 86400000 - 1) };
+  const window = duplicateWindow(values.date);
   if (kind === 'TRANSFER') {
     const rows = await tx.moneyTransfer.findMany({ where: { userId, fromAccountId: values.fromAccountId, toAccountId: values.toAccountId, amount: values.amount, date: window },
       include: { capturePostings: { where: { userId }, include: { movement: { include: { events: { where: { userId } } } } } } } });
@@ -128,6 +132,39 @@ async function duplicateCandidates(tx: Prisma.TransactionClient, userId: string,
     return !operationAt || !previousTime || operationAt === previousTime;
   }).map(row => ({ id: row.originalRecordId }));
   return [...unresolved.map(({ id }) => ({ id })), ...withdrawals, ...transfers, ...payments, ...deletedCandidates];
+}
+
+// Tarjetas puede guardar el pago en el total del corte antes de que llegue
+// el aviso bancario. Mi dinero solo atribuye al total la parte sin recibos.
+// Los pagos con cuenta explícita ya se comprueban en duplicateCandidates.
+async function recordedCardPayments(tx: Prisma.TransactionClient, userId: string, v: z.output<typeof inputSchema>) {
+  const window = duplicateWindow(v.date);
+  const cycles = await tx.cardCycle.findMany({
+    where: { userId, OR: [
+      { paidAt: window, paidAmount: { gte: v.amount } },
+      { payments: { some: { userId, reversedAt: null, amount: v.amount, date: window } } },
+    ] },
+    select: {
+      id: true, cardId: true, card: { select: { name: true } }, paidAmount: true, paidAt: true,
+      payments: { where: { userId, reversedAt: null }, select: { id: true, amount: true, date: true } },
+      moneyPayments: { where: { userId, reversedAt: null }, select: { amount: true } },
+    },
+  });
+  const matches = cycles.flatMap(cycle => {
+    const receipts = [...cycle.payments, ...cycle.moneyPayments].reduce((sum, row) => sum + cents(row.amount), 0);
+    const remainder = cents(cycle.paidAmount) - receipts;
+    const parts = cycle.payments.map(row => ({ key: `payment:captured:${row.id}`, date: row.date, amount: cents(row.amount) }));
+    if (cycle.paidAt && remainder > 0) parts.push({ key: `payment:legacy:${cycle.id}`, date: cycle.paidAt, amount: remainder });
+    return parts.filter(p => p.amount === cents(v.amount) && p.date >= window.gte && p.date <= window.lte)
+      .map(p => ({ key: p.key, cardId: cycle.cardId, cardName: cycle.card.name, date: day(p.date) }));
+  });
+  if (!matches.length) return [];
+  const keys = matches.flatMap(p => [p.key, `card:${p.cardId}`, 'default:card']);
+  const routes = await tx.moneyRoute.findMany({ where: { userId, key: { in: keys } } });
+  return matches.filter(p => {
+    const route = resolveRoute({ routes }, [p.key, `card:${p.cardId}`, 'default:card']);
+    return !route.excluded && (!route.accountId || route.accountId === v.fromAccountId);
+  });
 }
 
 async function cardPaymentCandidates(tx: Prisma.TransactionClient, userId: string, v: z.output<typeof inputSchema>) {
@@ -190,6 +227,17 @@ async function post(tx: Prisma.TransactionClient, movement: Movement, kind: 'TRA
       notificationKeyHash: events[0]!.notificationKeyHash, postedAt: events[0]!.postedAt, id: { not: events[0]!.id } } });
     const currentTime = bbvaDebitEvidence(events[0]!)?.operationAt;
     if (revisions.some(revision => { const previousTime = bbvaDebitEvidence(revision)?.operationAt; return !currentTime || !previousTime || currentTime === previousTime; })) return tx.captureMovement.update({ where: { id: movement.id }, data: { reason: 'NOTIFICATION_REVISION' } });
+  }
+  // Un cargo genérico no identifica al destinatario. Ante una coincidencia,
+  // no crear otro gasto ni volver a abonar un corte, aunque ya esté liquidado.
+  if (kind === 'DEBIT_EXPENSE' && movement.parserKey === 'bbva.account-charge.es.v1' && !v.distinct) {
+    const recordedPayments = await recordedCardPayments(tx, userId, v);
+    if (recordedPayments.length) {
+      if (!automatic) throw new ApiAccessError('Ya hay un pago de tarjeta por ese importe. Confirma que es otro movimiento para guardarlo como gasto.', 409);
+      return tx.captureMovement.update({ where: { id: movement.id }, data: {
+        status: 'REVIEW', reason: 'BBVA_PAYMENT_ALREADY_RECORDED', proposal: { ...p, recordedPayments },
+      } });
+    }
   }
   const candidates = await duplicateCandidates(tx, userId, kind, v, events[0]);
   if (candidates.length && !v.distinct) {

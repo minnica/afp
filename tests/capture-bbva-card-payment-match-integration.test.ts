@@ -6,6 +6,7 @@ import { integrationLoader, withFixtureDb } from './helpers/integration-fixtures
 import { plain, present, sparseCalculations } from './helpers/financial-fixtures';
 import { faultingTransactions } from './helpers/financial-persistence';
 import { getCyclePaymentAmounts } from '../src/lib/calculations/cardCyclePayments';
+import { captureProposal } from '../src/lib/captureJson';
 
 const connectionString = process.env.AFP_TEST_DATABASE_URL;
 
@@ -16,6 +17,7 @@ test('BBVA: pagos por saldo pendiente, diferencia máxima de $1 y vencimiento ±
   const service = load('src/lib/captureService.ts'), configuration = load('src/lib/captureConfiguration.ts');
   const money = load('src/lib/money/service.ts'), sources = load('src/lib/money/sources.ts');
   const inbox = load('src/lib/captureInbox.ts');
+  const processing = load('src/lib/captureProcessing.ts');
   const owners: string[] = [];
   async function fixture(options: { statementAmount?: string | null; paidAmount?: string; credit?: string; mode?: string; cutDate?: string } = {}) {
     const user = await db.user.create({ data: { email: `bbva-payment-match-${randomUUID()}@example.test` } }); owners.push(user.id);
@@ -105,6 +107,64 @@ test('BBVA: pagos por saldo pendiente, diferencia máxima de $1 y vencimiento ±
       for (const options of [{ paidAmount: '741.25' }, { statementAmount: null }, { cutDate: '2026-10-26' }]) {
         const f = await fixture(options); assert.equal((await f.send()).reason, 'BBVA_DEBIT_AUTOMATIC');
       }
+    });
+    await t.test('pago ya anotado en Tarjetas antes del aviso: queda en Pendientes sin descontar dos veces', async () => {
+      const f = await fixture({ statementAmount: '5597.55', paidAmount: '5597.55' });
+      await db.cardCycle.update({ where: { id: f.cycle.id }, data: { paidAt: new Date('2026-10-26T12:00:00Z'), status: 'PAID' } });
+      await db.moneyRoute.create({ data: { userId: f.user.id, key: 'default:card', accountId: f.account.id } });
+      const input = f.event('5597.55', '2026-10-26T06:05:00Z');
+      assert.equal(await f.balance(), 4402.45);
+      const row = await f.send(input);
+      assert.equal(row.status, 'REVIEW'); assert.equal(row.reason, 'BBVA_PAYMENT_ALREADY_RECORDED');
+      assert.equal(inbox.captureMovementKind(row), 'MONEY');
+      assert.deepEqual(captureProposal(row.proposal).recordedPayments, [
+        { key: `payment:legacy:${f.cycle.id}`, cardId: f.card.id, cardName: f.card.name, date: '2026-10-26' },
+      ]);
+      assert.equal(await db.captureMovement.count({ where: { userId: f.user.id, ...inbox.captureKindWhere('PENDING') } }), 1);
+      assert.equal(await db.captureMovement.count({ where: { userId: f.user.id, ...inbox.captureKindWhere('OTHER') } }), 0);
+      await assert.rejects(processing.resolveCaptureMovement(db, f.user.id, { id: row.id, action: 'registerDebitExpense',
+        money: { fromAccountId: f.account.id, amount: '5597.55', date: '2026-10-26', concept: 'Cargo', currency: 'MXN' } }), /ya hay un pago/i);
+      await processing.resolveCaptureMovement(db, f.user.id, { id: row.id, action: 'discard' });
+      assert.equal((await f.send(input)).status, 'DISCARDED');
+      assert.equal(await db.captureMoneyPosting.count({ where: { userId: f.user.id } }), 0);
+      assert.equal(await db.dailyExpense.count({ where: { userId: f.user.id } }), 0);
+      assert.equal(await db.moneyCardPayment.count({ where: { userId: f.user.id } }), 0);
+      assert.equal(await f.balance(), 4402.45);
+    });
+    await t.test('usa la fecha del pago incluso lejos del vencimiento y admite un gasto distinto confirmado', async () => {
+      const f = await fixture({ paidAmount: '741.25' });
+      await db.cardCycle.update({ where: { id: f.cycle.id }, data: { paidAt: new Date('2026-10-21T12:00:00Z') } });
+      const row = await f.send(f.event('741.25', '2026-10-23T05:59:59Z'));
+      assert.equal(row.reason, 'BBVA_PAYMENT_ALREADY_RECORDED');
+      await processing.resolveCaptureMovement(db, f.user.id, { id: row.id, action: 'registerDebitExpense',
+        money: { fromAccountId: f.account.id, amount: '741.25', date: '2026-10-22', concept: 'Otra compra', currency: 'MXN', distinct: true } });
+      assert.equal(await db.dailyExpense.count({ where: { userId: f.user.id, concept: 'Otra compra' } }), 1);
+    });
+    await t.test('un centavo de diferencia, dos días de distancia u otra cuenta descartan la coincidencia', async () => {
+      for (const variant of ['centavo', 'fecha', 'cuenta', 'excluido']) {
+        const f = await fixture({ paidAmount: '741.25' });
+        await db.cardCycle.update({ where: { id: f.cycle.id }, data: { paidAt: new Date(variant === 'fecha' ? '2026-10-23' : '2026-10-25') } });
+        if (variant === 'cuenta' || variant === 'excluido') {
+          const other = await db.moneyAccount.create({ data: { userId: f.user.id, name: 'Otro banco', kind: 'BANK', openingBalance: 1000, asOf: new Date('2026-10-20'), baseline: {} } });
+          await db.moneyRoute.createMany({ data: [
+            { userId: f.user.id, key: 'default:card', accountId: f.account.id },
+            { userId: f.user.id, key: `card:${f.card.id}`, accountId: variant === 'excluido' ? f.account.id : other.id },
+          ] });
+          if (variant === 'excluido') await db.moneyRoute.create({ data: { userId: f.user.id, key: `payment:legacy:${f.cycle.id}`, excluded: true } });
+        }
+        assert.equal((await f.send(f.event(variant === 'centavo' ? '741.24' : '741.25'))).reason, 'BBVA_DEBIT_AUTOMATIC');
+      }
+    });
+    await t.test('separa los abonos vigentes del resto manual y omite los revertidos y el total acumulado', async () => {
+      const f = await fixture({ statementAmount: '941.25', paidAmount: '941.25' });
+      const date = new Date('2026-10-25');
+      await db.cardCycle.update({ where: { id: f.cycle.id }, data: { paidAt: date } });
+      for (const amount of ['200', '150']) {
+        const movement = await db.captureMovement.create({ data: { userId: f.user.id, status: 'REGISTERED', reason: 'PAYMENT_REGISTERED', proposal: {} } });
+        await db.cardCyclePayment.create({ data: { userId: f.user.id, cycleId: f.cycle.id, movementId: movement.id, date, amount, kind: 'CAPTURE', reversedAt: amount === '150' ? date : null } });
+      }
+      for (const amount of ['200.00', '741.25']) assert.equal((await f.send(f.event(amount))).reason, 'BBVA_PAYMENT_ALREADY_RECORDED');
+      for (const amount of ['150.00', '941.25']) assert.equal((await f.send(f.event(amount))).reason, 'BBVA_DEBIT_AUTOMATIC');
     });
     await t.test('el estado PAID guardado no sustituye la comprobación del saldo pendiente', async () => {
       const f = await fixture(); await db.cardCycle.update({ where: { id: f.cycle.id }, data: { status: 'PAID' } });

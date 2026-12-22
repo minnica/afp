@@ -46,6 +46,11 @@ export default function CaptureMoneyEditor({ detail, configuration, userId, onCl
     <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       <p className="text-sm text-muted-foreground">{captureReasons[current.movement.reason] || 'Revisa qué movimiento hizo el banco antes de registrarlo.'}</p>
+      {current.movement.reason === 'BBVA_PAYMENT_ALREADY_RECORDED' && p.recordedPayments?.map(payment => (
+        <p key={payment.key} className="text-sm font-medium">
+          {payment.cardName} · Pago del {new Date(payment.date).toLocaleDateString('es-MX', { dateStyle: 'long', timeZone: 'UTC' })}
+        </p>
+      ))}
       {receipt && !posting && <Alert><AlertDescription>Este aviso no indica quién envió el dinero. Si lo transferiste desde BBVA, revisa el cargo en Registro automático o registra la transferencia en Mi dinero. Si fue un pago de otra persona, regístralo desde Ingresos.</AlertDescription></Alert>}
       {current.movement.reason === 'DEBIT_LOAN_REGISTERED' ? (
         <Button asChild variant="outline" className="min-h-11 self-start"><Link href="/cuentas-por-cobrar">Ver cuentas por cobrar</Link></Button>

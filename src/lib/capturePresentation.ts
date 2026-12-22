@@ -12,6 +12,7 @@ export const captureReasons: Record<string, string> = {
   UBER_RECEIPT_OLDER: 'Este recibo es anterior al total actualizado del viaje. Se conservó el importe más reciente.',
   UBER_BANK_LINKED: 'Cargo bancario vinculado al viaje registrado desde el recibo de Uber.',
   BBVA_PAYMENT_MATCHED: "Pago de tarjeta registrado por coincidencia de saldo pendiente y vencimiento, con hasta $1 de diferencia y un día de margen. Revisa el destino si no corresponde.",
+  BBVA_PAYMENT_ALREADY_RECORDED: "Ya hay un pago de tarjeta por este importe. Si es el mismo, descarta el aviso. Tu saldo no ha cambiado.",
   BBVA_PAYMENT_MATCH_AMBIGUOUS: "El cargo coincide con varias tarjetas. Selecciona a cuál corresponde; todavía no se registró un gasto ni un pago.",
   MONEY_POLICY_REQUIRED: "Configura qué cuentas corresponden a esta transferencia.",
   MONEY_ACCOUNT_REQUIRED: "La cuenta de la regla ya no está disponible. Revisa el movimiento.",
