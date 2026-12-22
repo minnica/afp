@@ -104,7 +104,7 @@ export const sourceExports = {
   'src/lib/money/yieldRules.ts': { 'yieldRule': 'function', 'yieldHistory': 'function', 'ruleAt': 'function', 'changedYieldHistory': 'function', 'bankHolidays': 'function', 'paysOn': 'function', 'previousBankingDay': 'function', 'dailyYieldCents': 'function', 'roundedYieldCents': 'function', 'isRecordedYield': 'function', 'yieldFields': 'object' },
   'src/lib/noticeDismissals.ts': { 'getNoticeMonth': 'function', 'getNoticeKey': 'function', 'isNoticeKey': 'function', 'partitionNotices': 'function' },
   'src/lib/payablesSummary.ts': { 'getPayablesSummary': 'function' },
-  'src/lib/sharedExpenses.ts': { 'expenseCents': 'function', 'getPersonalExpenseAmount': 'function', 'sumPersonalExpenses': 'function', 'getCashContributionError': 'function' },
+  'src/lib/sharedExpenses.ts': { 'expenseCents': 'function', 'isDebitLoan': 'function', 'getPersonalExpenseAmount': 'function', 'sumPersonalExpenses': 'function', 'getCashContributionError': 'function' },
   'src/lib/subscriptionChargeService.ts': { 'loadSubscriptionCharges': 'function', 'previewSubscriptionCharge': 'function', 'applySubscriptionCharge': 'function', 'SubscriptionChargeError': 'function', 'subscriptionChargeInclude': 'object' },
   'src/lib/subscriptionCharges.ts': { 'validChargeDay': 'function', 'validChargeMonth': 'function', 'subscriptionChargeDate': 'function', 'isSubscriptionChargeResolved': 'function', 'getSubscriptionReceipts': 'function', 'buildSubscriptionCharges': 'function' },
   'src/lib/uiClient.ts': { 'uiFetch': 'function' },

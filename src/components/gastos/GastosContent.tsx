@@ -2,6 +2,8 @@
 import { isLocalDataClosed, localDataGeneration, writeFinancialBootstrap } from "@/lib/localFinancialData";
 import AutomaticRecordingLink from "@/components/configuracion/AutomaticRecordingLink";
 import CaptureDebitCorrection from "@/components/configuracion/CaptureDebitCorrection";
+import ExpenseLoanForm from "./ExpenseLoanForm";
+import Link from "next/link";
 import { expenseWithdrawalSource, type ExpenseWithdrawalSource } from "@/lib/expenseWithdrawal";
 import CaptureStatus from "@/components/gastos/CaptureStatus";
 import { useExpenseDayOrder } from "@/components/gastos/ExpenseDayOrder";
@@ -30,7 +32,7 @@ import DailyExpenseCards,{ DailyExpenseCardsSkeleton } from "@/components/gastos
 import ExpenseCreateSurface,{ useExpenseDialogMode } from "@/components/gastos/ExpenseCreateSurface";
 import SharedExpenseFields from "@/components/gastos/SharedExpenseFields";
 import SubscriptionCharges from "@/components/gastos/SubscriptionCharges";
-import { getCashContributionError, getPersonalExpenseAmount, sumPersonalExpenses } from "@/lib/sharedExpenses";
+import { getCashContributionError, getPersonalExpenseAmount, isDebitLoan, sumPersonalExpenses } from "@/lib/sharedExpenses";
 
 import { PaymentMethodSelector } from "@/components/ui/payment-method-selector";
 import { ResponsiveSelect } from "@/components/ui/responsive-select";
@@ -46,7 +48,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { Banknote, CalendarPlus, CircleCheck, Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
+import { ArrowUpRight, Banknote, CalendarPlus, CircleCheck, HandCoins, Pencil, RefreshCw, Trash2, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -268,8 +270,8 @@ export default function GastosContent() {
 
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState("");
-  const [withdrawalSource, setWithdrawalSource] = useState<ExpenseWithdrawalSource | null>(null);
-  const [editingWithdrawal, setEditingWithdrawal] = useState(false);
+  const [debitSource, setDebitSource] = useState<ExpenseWithdrawalSource | null>(null);
+  const [correction, setCorrection] = useState<"WITHDRAWAL" | "LOAN" | null>(null);
   const [editDate, setEditDate] = useState("");
   const [editPaymentMethod, setEditPaymentMethod] = useState("CASH");
   const [editCardId, setEditCardId] = useState("");
@@ -439,6 +441,7 @@ export default function GastosContent() {
     }
 
     setReceivables(data.receivables || []);
+    return data.receivables;
   }
 
   async function loadPayables(userId: string, options: { errorMode?: "dialog" | "inline"; mutationCompleted?: boolean; signal?: AbortSignal } = {}) {
@@ -786,8 +789,8 @@ export default function GastosContent() {
 
   function startEditingExpense(expense: ExpenseRow) {
     setEditingExpenseId(expense.id);
-    setWithdrawalSource(expenseWithdrawalSource(expense));
-    setEditingWithdrawal(false);
+    setDebitSource(expenseWithdrawalSource(expense));
+    setCorrection(null);
     setEditDate(toDateInputValue(expense.date));
     setEditPaymentMethod(expense.paymentMethod);
     setEditDebitAccountId(expense.debitAccountId || "");
@@ -808,8 +811,8 @@ export default function GastosContent() {
   function cancelEditingExpense() {
     setEditDialogOpen(false);
     setEditingExpenseId("");
-    setWithdrawalSource(null);
-    setEditingWithdrawal(false);
+    setDebitSource(null);
+    setCorrection(null);
     setEditRefunded(false);
     setEditDate("");
     setEditPaymentMethod("CASH");
@@ -821,15 +824,24 @@ export default function GastosContent() {
     setEditSubscriptionId("NONE");
   }
 
-  async function finishWithdrawal() {
-    if (!user || !withdrawalSource) return;
-    forgetPurchase(user.id, { id: withdrawalSource.expenseId, date: withdrawalSource.date });
+  async function finishCorrection() {
+    if (!user || !debitSource) return;
+    const loan = correction === "LOAN";
+    if (!loan) forgetPurchase(user.id, { id: debitSource.expenseId, date: debitSource.date });
     cancelEditingExpense();
     try {
-      await loadExpenses(user.id, { force: true, mutationCompleted: true });
-      toast.success("Retiro registrado. Puedes verlo en Mi dinero.");
+      const [, accounts] = await Promise.all([
+        loadExpenses(user.id, { force: true, mutationCompleted: true }),
+        loan ? loadReceivables(user.id, { mutationCompleted: true }) : undefined,
+      ]);
+      const person = accounts?.find(item => item.originId === debitSource.expenseId)?.person;
+      if (person) setPeople(current => current.some(item => item.id === person.id) ? current : [...current, person]);
+      if (loan) toast.success("Préstamo registrado en Cuentas por cobrar.", {
+        action: { label: "Ver cuentas", onClick: () => router.push("/cuentas-por-cobrar") },
+      });
+      else toast.success("Retiro registrado. Puedes verlo en Mi dinero.");
     } catch {
-      setError("El retiro se guardó. Recarga la lista para actualizar los gastos.");
+      setError(loan ? "El préstamo se guardó. Recarga la página para actualizar los datos." : "El retiro se guardó. Recarga la lista para actualizar los gastos.");
     }
   }
 
@@ -1110,6 +1122,13 @@ export default function GastosContent() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-medium">{expense.concept}</p>
+                {isDebitLoan(expense) && (
+                  <Badge asChild variant="outline" className="min-h-7">
+                    <Link href="/cuentas-por-cobrar" aria-label="Ver cuentas por cobrar">
+                      Cuenta por cobrar <ArrowUpRight aria-hidden="true" />
+                    </Link>
+                  </Badge>
+                )}
                 {positions.size > 0 && !positions.has(expense.id) && <Badge variant="outline">Por ubicar</Badge>}
                 <CaptureStatus record={expense} />
                 {expense._offlineStatus === "pending" ? (
@@ -1127,7 +1146,7 @@ export default function GastosContent() {
               {expense.person ? (
                 <p className="text-xs text-muted-foreground">
                   {expense.person.name}
-                  {expense.receivableAccount
+                  {expense.receivableAccount && (!isDebitLoan(expense) || expense.receivableAccount.concept !== expense.concept)
                     ? ` · ${expense.receivableAccount.concept}`
                     : ""}
                 </p>
@@ -1200,6 +1219,7 @@ export default function GastosContent() {
             );
           }
 
+          if (isDebitLoan(row.original)) return null;
           return (
             <div className="flex items-center gap-1">
               <Button
@@ -1585,27 +1605,31 @@ export default function GastosContent() {
       </AlertDialog>
 
       <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!open && !isUpdating) cancelEditingExpense(); }}>
-        <DialogContent onCloseAutoFocus={restoreFocus} showCloseButton={!isUpdating} className={`max-h-[90dvh] overflow-y-auto ${editingWithdrawal ? "sm:max-w-md" : "sm:max-w-2xl"}`}>
-          {editingWithdrawal && withdrawalSource && user ? <>
+        <DialogContent onCloseAutoFocus={restoreFocus} showCloseButton={!isUpdating} className={`max-h-[90dvh] overflow-y-auto ${correction ? "sm:max-w-md" : "sm:max-w-2xl"}`}>
+          {correction && debitSource && user ? <>
             <DialogHeader>
-              <DialogTitle>Retiro de efectivo</DialogTitle>
-              <DialogDescription>{withdrawalSource.fromName} · {formatExpenseDate(withdrawalSource.date)} · {formatMoney(withdrawalSource.amount)}</DialogDescription>
+              <DialogTitle>{correction === "LOAN" ? "Préstamo por cobrar" : "Retiro de efectivo"}</DialogTitle>
+              <DialogDescription>{debitSource.fromName} · {formatExpenseDate(debitSource.date)} · {formatMoney(debitSource.amount)}</DialogDescription>
             </DialogHeader>
-            <CaptureDebitCorrection withdrawal={withdrawalSource} accounts={moneyAccounts} userId={user.id}
-              busy={isUpdating} setBusy={setIsUpdating} onCancel={() => setEditingWithdrawal(false)} onSaved={finishWithdrawal} />
+            {correction === "LOAN" ?
+              <ExpenseLoanForm source={debitSource} people={people} userId={user.id}
+                busy={isUpdating} setBusy={setIsUpdating} onCancel={() => setCorrection(null)} onSaved={finishCorrection} /> :
+              <CaptureDebitCorrection withdrawal={debitSource} accounts={moneyAccounts} userId={user.id}
+                busy={isUpdating} setBusy={setIsUpdating} onCancel={() => setCorrection(null)} onSaved={finishCorrection} />}
           </> : <>
           <DialogHeader>
             <DialogTitle>Editar gasto</DialogTitle>
             <DialogDescription className="sr-only">Actualiza los datos y guarda los cambios.</DialogDescription>
           </DialogHeader>
 
-          {withdrawalSource && <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/50 p-3">
-            <div className="flex items-center gap-2">
-              <Banknote aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-              <p className="text-sm font-medium">¿Fue un retiro en efectivo?</p>
+          {debitSource && <div className="grid min-w-0 gap-3 rounded-lg border bg-muted/50 p-3">
+            <p className="text-sm font-medium">¿Fue un retiro en efectivo o un préstamo?</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button type="button" variant="outline" className="min-h-11" disabled={isUpdating || !isOnline}
+                onClick={() => setCorrection("WITHDRAWAL")}><Banknote aria-hidden="true" />Retiro en efectivo</Button>
+              <Button type="button" variant="outline" className="min-h-11" disabled={isUpdating || !isOnline}
+                onClick={() => setCorrection("LOAN")}><HandCoins aria-hidden="true" />Préstamo</Button>
             </div>
-            <Button type="button" variant="outline" className="min-h-11 w-full sm:w-auto" disabled={isUpdating || !isOnline}
-              onClick={() => setEditingWithdrawal(true)}>Sí, fue un retiro</Button>
           </div>}
 
           <fieldset disabled={isUpdating} className="grid min-w-0 gap-4 md:grid-cols-2">
@@ -2078,7 +2102,7 @@ export default function GastosContent() {
                             </TableCell>
                             <TableCell className="font-semibold tabular-nums">
                               {formatMoney(total)}
-                              {table.getFilteredRowModel().rows.some(row => Number(row.original.cashContributionAmount) > 0) ? <p className="text-xs font-normal">Tu parte {formatMoney(historyInfo.personalTotal)}</p> : null}
+                              {historyInfo.personalTotal !== historyInfo.total ? <p className="text-xs font-normal">Tu parte {formatMoney(historyInfo.personalTotal)}</p> : null}
                             </TableCell>
                             <TableCell />
                           </TableRow>

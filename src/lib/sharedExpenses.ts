@@ -4,13 +4,25 @@ export function expenseCents(value: unknown) {
   return Math.round((Number(value || 0) + Number.EPSILON) * 100);
 }
 
-export function getPersonalExpenseAmount(expense: { amount: MoneyValue; cashContributionAmount?: MoneyValue }) {
-  return (expenseCents(expense.amount) - expenseCents(expense.cashContributionAmount)) / 100;
+type ExpenseLink = { id?: string; paymentMethod?: string; receivableAccount?: { originId?: string | null } | null };
+type PersonalExpense = ExpenseLink & { amount: MoneyValue; cashContributionAmount?: MoneyValue };
+
+// Solo el débito que originó el préstamo completo. Otros gastos pueden
+// estar asociados a una cuenta existente sin ser un préstamo.
+export function isDebitLoan(expense: ExpenseLink) {
+  return expense.paymentMethod === 'DEBIT' && !!expense.id && expense.receivableAccount?.originId === expense.id;
 }
 
-export function sumPersonalExpenses(expenses: { amount: MoneyValue; cashContributionAmount?: MoneyValue }[]) {
-  return expenses.reduce((sum, expense) => sum + expenseCents(expense.amount)
-    - expenseCents(expense.cashContributionAmount), 0) / 100;
+function personalCents(expense: PersonalExpense) {
+  return isDebitLoan(expense) ? 0 : expenseCents(expense.amount) - expenseCents(expense.cashContributionAmount);
+}
+
+export function getPersonalExpenseAmount(expense: PersonalExpense) {
+  return personalCents(expense) / 100;
+}
+
+export function sumPersonalExpenses(expenses: PersonalExpense[]) {
+  return expenses.reduce((sum, expense) => sum + personalCents(expense), 0) / 100;
 }
 
 export function getCashContributionError({ amount, cashContributionAmount = 0, createReceivable, receivableAccountId, payableAccountId }: { amount?: unknown; cashContributionAmount?: unknown; createReceivable?: unknown; receivableAccountId?: unknown; payableAccountId?: unknown }) {

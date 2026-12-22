@@ -56,8 +56,11 @@ export async function readExpenseHistory<S extends Prisma.DailyExpenseSelect>(db
     const predicate = Prisma.sql`e."userId" = ${userId} AND ${query.predicate}`;
     const [summary] = await tx.$queryRaw<{ count: bigint; total: Prisma.Decimal; personalTotal: Prisma.Decimal }[]>(Prisma.sql`
       SELECT count(*) AS count, coalesce(sum(round(e.amount, 2)), 0) AS total,
-        coalesce(sum(round(e.amount, 2) - round(e."cashContributionAmount", 2)), 0) AS "personalTotal"
-      FROM daily_expenses e WHERE ${predicate}`);
+        coalesce(sum(CASE WHEN e."paymentMethod" = 'DEBIT' AND r."originId" = e.id THEN 0
+          ELSE round(e.amount, 2) - round(e."cashContributionAmount", 2) END), 0) AS "personalTotal"
+      FROM daily_expenses e
+      LEFT JOIN receivable_accounts r ON r.id = e."receivableAccountId" AND r."userId" = e."userId"
+      WHERE ${predicate}`);
     const totalCount = Number(summary?.count || 0);
     const pageCount = Math.max(1, Math.ceil(totalCount / query.pageSize));
     const page = Math.min(query.page, pageCount);

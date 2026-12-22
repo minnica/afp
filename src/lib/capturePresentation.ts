@@ -24,6 +24,7 @@ export const captureReasons: Record<string, string> = {
   MONEY_WITHDRAWAL_REGISTERED: "Retiro descontado de la cuenta de salida.",
   BBVA_DEBIT_AUTOMATIC: "Cargo BBVA registrado como gasto con débito según tu regla. Puedes cambiar el tipo de movimiento.",
   DEBIT_TYPE_CORRECTED: "Tipo de movimiento corregido. El gasto anterior se sustituyó sin descontar dos veces de tu cuenta.",
+  DEBIT_LOAN_REGISTERED: "Préstamo registrado en Cuentas por cobrar. Se conservó el cargo de débito original.",
   DEBIT_EXPENSE_REGISTERED: "Gasto con débito registrado y descontado de su cuenta.",
   WITHDRAWAL_SAMPLE_REQUIRED: "Primero comprueba este aviso de retiro. Los siguientes podrán usar una regla verificada.",
   REFUND_REVIEW: "Confirma a qué gasto corresponde esta devolución.",

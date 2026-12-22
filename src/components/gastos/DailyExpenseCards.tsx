@@ -16,7 +16,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Item, ItemActions, ItemContent, ItemGroup, ItemSeparator } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
-import { expenseCents, getPersonalExpenseAmount, sumPersonalExpenses } from "@/lib/sharedExpenses";
+import { expenseCents, getPersonalExpenseAmount, isDebitLoan, sumPersonalExpenses } from "@/lib/sharedExpenses";
+import Link from "next/link";
 
 const DAYS_PER_BATCH = 7;
 const money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -40,14 +41,14 @@ type Props = {
 export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete, onMove, positions, completedDays }: Props) {
   const [visibleDays, setVisibleDays] = useState(DAYS_PER_BATCH);
   const days = useMemo(() => {
-    const groups = new Map<string, { date: string; expenses: ExpenseRow[]; cents: number; contributionCents: number; pending: number }>();
+    const groups = new Map<string, { date: string; expenses: ExpenseRow[]; cents: number; personalCents: number; pending: number }>();
     for (const expense of expenses) {
       const date = String(expense.date).split("T")[0]!;
-      if (!groups.has(date)) groups.set(date, { date, expenses: [], cents: 0, contributionCents: 0, pending: 0 });
+      if (!groups.has(date)) groups.set(date, { date, expenses: [], cents: 0, personalCents: 0, pending: 0 });
       const group = groups.get(date)!;
       group.expenses.push(expense);
-      group.cents += Math.round(Number(expense.amount || 0) * 100);
-      group.contributionCents += expenseCents(expense.cashContributionAmount);
+      group.cents += expenseCents(expense.amount);
+      group.personalCents += expenseCents(getPersonalExpenseAmount(expense));
       if (expense._offlineStatus === "pending") group.pending += 1;
     }
     return [...groups.values()].sort((a, b) => b.date.localeCompare(a.date));
@@ -71,7 +72,7 @@ export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete
           <span className="text-muted-foreground">{expenses.length} gastos · {days.length} días</span>
           <div className="flex flex-col gap-1 text-right">
             <span>{expenses.some(row => row.refundOriginalAmount != null) ? "Gasto neto" : "Total pagado"} <strong className="tabular-nums">{money.format(totalCents / 100)}</strong></span>
-            {days.some(day => day.contributionCents > 0) ? <span>Tu parte <strong className="tabular-nums">{money.format(sumPersonalExpenses(expenses))}</strong></span> : null}
+            {days.some(day => day.personalCents !== day.cents) ? <span>Tu parte <strong className="tabular-nums">{money.format(sumPersonalExpenses(expenses))}</strong></span> : null}
           </div>
         </div>
       ) : null}
@@ -89,7 +90,7 @@ export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete
             <div className="flex flex-col gap-1">
               <span className="text-sm text-muted-foreground">{day.expenses.some(row => row.refundOriginalAmount != null) ? "Gasto neto del día" : "Total pagado del día"}</span>
               <strong className="text-xl tabular-nums" data-day-total>{money.format(day.cents / 100)}</strong>
-              {day.contributionCents > 0 ? <span className="text-sm">Tu parte <strong className="tabular-nums">{money.format((day.cents - day.contributionCents) / 100)}</strong></span> : null}
+              {day.personalCents !== day.cents ? <span className="text-sm">Tu parte <strong className="tabular-nums">{money.format(day.personalCents / 100)}</strong></span> : null}
             </div>
           </CardHeader>
           <CardContent>
@@ -113,12 +114,15 @@ export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete
                           {!onMove && positions?.has(expense.id) && <Badge variant="outline">#{positions.get(expense.id)}</Badge>}
                           {positions?.size && !positions.has(expense.id) && !expense._offlineStatus ? <Badge variant="outline">Por ubicar</Badge> : null}
                           {expense.category?.name ? <Badge variant="secondary">{expense.category.name}</Badge> : null}
+                          {isDebitLoan(expense) && <Badge variant="outline">Cuenta por cobrar</Badge>}
                           <CaptureStatus record={expense} />
                           <span className="break-words text-sm text-muted-foreground">
                             {expense.paymentMethod === "DEBIT" ? `Débito${expense.debitAccount?.name ? ` · ${expense.debitAccount.name}` : ""}` : expense.paymentMethod === "CARD" ? `Tarjeta${expense.card ? ` · ${expense.card.name}` : ""}` : "Efectivo"}
                           </span>
                         </div>
-                        {expense._offlineStatus !== "pending" ? (
+                        {isDebitLoan(expense) ? (
+                          <Button asChild variant="outline" className="min-h-11"><Link href="/cuentas-por-cobrar">Ver cuentas</Link></Button>
+                        ) : expense._offlineStatus !== "pending" ? (
                           <ItemActions className="shrink-0 gap-0">
                             <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={`Editar gasto: ${expense.concept}`} disabled={!isOnline} onClick={() => onEdit(expense)}>
                               <HugeiconsIcon icon={PencilEdit01Icon} strokeWidth={2} aria-hidden="true" />
@@ -139,7 +143,7 @@ export default function DailyExpenseCards({ expenses, isOnline, onEdit, onDelete
                         </div>
                       ) : null}
                       {expense.notes ? <p className="break-words text-sm text-muted-foreground">{expense.notes}</p> : null}
-                      {expense.person ? <p className="break-words text-sm text-muted-foreground">{expense.person.name}{expense.receivableAccount ? ` · ${expense.receivableAccount.concept}` : ""}</p> : null}
+                      {expense.person ? <p className="break-words text-sm text-muted-foreground">{expense.person.name}{expense.receivableAccount && (!isDebitLoan(expense) || expense.receivableAccount.concept !== expense.concept) ? ` · ${expense.receivableAccount.concept}` : ""}</p> : null}
                       {expense.payableAccount ? <p className="break-words text-sm text-muted-foreground">Pagar: {expense.payableAccount.concept}</p> : null}
                       {expense.subscription ? <p className="break-words text-sm text-muted-foreground">{expense.subscription.name}</p> : null}
                       {expense._offlineStatus === "pending" ? (

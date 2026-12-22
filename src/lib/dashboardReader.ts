@@ -79,6 +79,7 @@ const dashboardExpenseSelect = {
   date: true,
   amount: true,
   cashContributionAmount: true,
+  receivableAccount: { select: { originId: true } },
   cardId: true,
   categoryId: true,
   category: {

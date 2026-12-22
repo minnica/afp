@@ -55,6 +55,7 @@ const expenseSelect = {
   },
   receivableAccount: {
     select: {
+      originId: true,
       id: true,
       concept: true,
     },
@@ -145,6 +146,9 @@ export async function DELETE(request: Request) {
         );
       }
 
+      if (existingExpense.paymentMethod === "DEBIT" && existingExpense.receivableAccountId) {
+        throw new ApiAccessError("Este cargo respalda un préstamo. Revísalo en Cuentas por cobrar.", 409);
+      }
       const previousPayableAccountId = existingExpense.payableAccountId;
 
       await archiveCapturedExpense(tx, existingExpense);
@@ -239,6 +243,9 @@ export async function PATCH(request: Request) {
       if (!existing) throw new SubscriptionChargeError("Gasto no encontrado.", 404);
       if (numericAmount === 0 && existing.refundOriginalAmount == null) throw new ApiAccessError("El monto debe ser mayor a 0.", 400);
       assertRefundExpenseEdit(existing, body);
+      if (existing.paymentMethod === "DEBIT" && existing.receivableAccountId) {
+        throw new ApiAccessError("Este cargo respalda un préstamo. Revísalo en Cuentas por cobrar.", 409);
+      }
       if (paymentMethod === "DEBIT" && existing.receivableAccountId) throw new ApiAccessError("Revisa los vínculos de este gasto por separado.", 400);
       if (paymentMethod === "DEBIT" && existing.payableAccountId) {
         const payable = await tx.payableAccount.findFirst({ where: { id: existing.payableAccountId, userId } });

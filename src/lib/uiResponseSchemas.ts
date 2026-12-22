@@ -186,6 +186,7 @@ const expensesExpensesItemSubscriptionSchema = z.object({
 }).passthrough();
 
 const expensesExpensesItemReceivableAccountSchema = z.object({
+  "originId": z.string().nullish(),
   "id": z.string(),
   "concept": z.string()
 }).passthrough();
@@ -297,6 +298,7 @@ const gastosBootstrapExpensesItemSubscriptionSchema = z.object({
 }).passthrough();
 
 const gastosBootstrapExpensesItemReceivableAccountSchema = z.object({
+  "originId": z.string().nullish(),
   "id": z.string(),
   "concept": z.string()
 }).passthrough();

@@ -12,10 +12,11 @@ import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { expenseWithdrawalSource } from '../src/lib/expenseWithdrawal';
+import { getPersonalExpenseAmount, isDebitLoan } from '../src/lib/sharedExpenses';
 import { uiResponseSchemas } from '../src/lib/uiResponseSchemas';
 import type { ExpenseRow } from '../src/lib/uiTypes';
 
-test('Editar gasto solo ofrece retiro para un cargo genérico identificado y sin vínculos', () => {
+test('Editar gasto solo ofrece retiro o préstamo para un cargo genérico identificado y sin vínculos', () => {
   const movement = { id: 'notice', parserKey: 'bbva.account-charge.es.v1', reason: 'BBVA_DEBIT_AUTOMATIC' };
   const expense: ExpenseRow = {
     id: 'expense', paymentMethod: 'DEBIT', debitAccountId: 'bank', date: '2026-10-25', concept: 'Nombre editado',
@@ -179,6 +180,86 @@ test('BBVA: regla, efecto financiero, corrección e idempotencia con PostgreSQL'
       assert.equal((await read()).expenses.some(e => e.id === source.expenseId), false);
       assert.equal(await balance(bbva.id), bankBefore);
       assert.equal(await balance(cash.id), cashBefore + 800);
+    });
+    await t.test('préstamo desde Gastos: una sola cuenta por cobrar, un solo débito y cero gasto personal', async () => {
+      const userId = present(user).id;
+      const person = await db.person.create({ data: { userId, name: 'Marina QA' } });
+      const stranger = await db.person.create({ data: { userId: present(other).id, name: 'Otra QA' } });
+      const row = present(await send(make('5000.00')));
+      const history = load('src/app/api/expenses/route.ts');
+      const query = 'startDate=2026-10-25&endDate=2026-10-25&amount=5000';
+      const read = async () => uiResponseSchemas.expenses.parse((await history.GET(request(query))).body);
+      const original = present((await read()).expenses[0]);
+      const source = present(expenseWithdrawalSource(original));
+      const input = { id: row.id, action: 'correctDebitType', expenseId: source.expenseId, expectedExpenseUpdatedAt: source.expectedExpenseUpdatedAt,
+        correction: { kind: 'LOAN', concept: 'Préstamo', personId: person.id } };
+      const submit = (data: unknown) => processing.resolveCaptureMovement(db, userId, data);
+      const before = await balance(bbva.id);
+      await assert.rejects(submit({ ...input, expectedExpenseUpdatedAt: undefined }), e => objectValue(e).status === 400);
+      await assert.rejects(submit({ ...input, expectedExpenseUpdatedAt: 'anterior' }), e => objectValue(e).status === 409);
+      await assert.rejects(submit({ ...input, correction: { ...input.correction, personId: stranger.id } }), e => objectValue(e).status === 404);
+      await assert.rejects(submit({ ...input, correction: { ...input.correction, amount: '1000' } }), e => objectValue(e).status === 400);
+      await assert.rejects(submit({ ...input, correction: { ...input.correction, newPersonName: 'Otra' } }), e => objectValue(e).status === 400);
+      assert.equal(await db.receivableAccount.count({ where: { userId } }), 0);
+      const existing = await db.receivableAccount.create({ data: { userId, personId: person.id, originType: 'MANUAL',
+        originalAmount: 5000, concept: 'Cuenta ya registrada', originDate: new Date('2026-10-25T12:00:00Z') } });
+      await assert.rejects(submit(input), e => objectValue(e).status === 409);
+      await db.receivableAccount.delete({ where: { id: existing.id } });
+      const dashboard = load('src/app/api/dashboard/route.ts');
+      const personal = async () => uiResponseSchemas.dashboard.parse(
+        (await dashboard.GET(request('year=2026&clientDate=2026-10-25'))).body).monthlySummary.dailyExpensesTotal;
+      const beforePersonal = await personal();
+      await Promise.all([submit(input), submit(input)]);
+      await assert.rejects(correct(row.id, { kind: 'WITHDRAWAL' }), e => objectValue(e).status === 409);
+      await assert.rejects(submit({ ...input, correction: { ...input.correction, concept: 'Distinto' } }), e => objectValue(e).status === 409);
+      const accounts = await db.receivableAccount.findMany({ where: { userId }, include: { incomes: true } });
+      assert.equal(accounts.length, 1);
+      const account = present(accounts[0]);
+      assert.equal(account.status, 'ACTIVE');
+      assert.equal(account.personId, person.id);
+      assert.equal(account.originType, 'DAILY_EXPENSE');
+      assert.equal(account.originId, source.expenseId);
+      assert.equal(account.originDate.toISOString(), source.date);
+      assert.equal(Number(account.originalAmount), 5000);
+      assert.equal(account.incomes.length, 0);
+      assert.equal(await balance(bbva.id), before);
+      assert.equal(Math.round((beforePersonal - await personal()) * 100), 500000);
+      const result = await read();
+      assert.equal(result.total, 5000);
+      assert.equal(result.personalTotal, 0);
+      const updated = present(result.expenses[0]);
+      assert.equal(updated.receivableAccountId, account.id);
+      assert.equal(updated.personId, person.id);
+      assert.equal(isDebitLoan(updated), true);
+      assert.equal(getPersonalExpenseAmount(updated), 0);
+      assert.equal(getPersonalExpenseAmount({ ...updated, id: 'otro-gasto' }), 5000);
+      assert.equal(expenseWithdrawalSource(updated), null);
+      const posting = await db.captureMoneyPosting.findUniqueOrThrow({ where: { movementId: row.id } });
+      assert.equal(posting.expenseId, original.id);
+      assert.equal(objectValue(objectValue(posting.snapshot).correction).kind, 'LOAN');
+      const staleDelete = await history.DELETE(new Request('http://localhost/api/expenses?id=' + original.id, {
+        method: 'DELETE', headers: { authorization: 'Bearer owner' },
+      }));
+      assert.equal(staleDelete.status, 409);
+    });
+    await t.test('persona nueva y préstamo se guardan juntos o se revierten juntos', async () => {
+      const userId = present(user).id;
+      const row = present(await send(make('567.89')));
+      const expense = await db.dailyExpense.findUniqueOrThrow({ where: { id: present(row.expenseId) } });
+      const input = { id: row.id, action: 'correctDebitType', expenseId: expense.id, expectedExpenseUpdatedAt: expense.updatedAt.toISOString(),
+        correction: { kind: 'LOAN', newPersonName: 'Diego QA', concept: 'Préstamo por cobrar' } };
+      await assert.rejects(db.$transaction(async tx => {
+        await withFixtureDb(processing.resolveCaptureMovement, transactionFixture(tx), userId, input);
+        throw Error('rollback loan QA');
+      }), /rollback loan QA/);
+      assert.equal(await db.person.count({ where: { userId, name: 'Diego QA' } }), 0);
+      assert.equal(await db.receivableAccount.count({ where: { userId, originId: expense.id } }), 0);
+      assert.equal((await db.dailyExpense.findUniqueOrThrow({ where: { id: expense.id } })).receivableAccountId, null);
+      const submit = () => processing.resolveCaptureMovement(db, userId, input);
+      await submit();
+      await submit();
+      assert.equal(await db.person.count({ where: { userId, name: 'Diego QA' } }), 1);
+      assert.equal(await db.receivableAccount.count({ where: { userId, originId: expense.id } }), 1);
     });
     await t.test('corregir a retiro abona efectivo una vez, conserva el descuento y separa la comisión', async () => {
       for (const [total, received] of [['550.75', '550.75'], ['501.47', '500.00']] as const) {

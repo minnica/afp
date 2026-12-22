@@ -47,6 +47,7 @@ const expenseSelect = {
   },
   receivableAccount: {
     select: {
+      originId: true,
       id: true,
       concept: true,
     },
