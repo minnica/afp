@@ -50,6 +50,8 @@ export type DataTableServerState = {
 };
 
 export type DataTableProps<TData, TValue = unknown> = {
+  paginate?: boolean;
+  isLoading?: boolean;
   getRowId?: (row: TData) => string;
   rowProps?: (row: Row<TData>) => React.ComponentProps<"tr">;
   columns: ColumnDef<TData, TValue>[]; data: TData[]; filterColumn?: string; filterGlobal?: boolean; globalFilterFn?: FilterFnOption<TData>; filterPlaceholder?: string; pageSize?: number; pageSizeOptions?: number[]; initialSorting?: SortingState; toolbarStart?: React.ReactNode | ((table: TanTable<TData>) => React.ReactNode); footerRow?: (table: TanTable<TData>) => React.ReactNode; renderMobileRow?: (row: Row<TData>) => React.ReactNode; mobileToolbar?: (table: TanTable<TData>) => React.ReactNode; mobileListLabel?: string; mobileRowSeparator?: boolean; serverState?: DataTableServerState
@@ -64,8 +66,9 @@ export function DataTable<TData, TValue = unknown>({
   filterGlobal = false,
   globalFilterFn = "includesString",
   filterPlaceholder = "Filtrar...",
+  paginate = true,
   pageSize = 10,
-  pageSizeOptions,
+  pageSizeOptions: sizes,
   initialSorting = [],
   toolbarStart,
   footerRow,
@@ -74,7 +77,9 @@ export function DataTable<TData, TValue = unknown>({
   mobileListLabel = "Registros",
   mobileRowSeparator = true,
   serverState,
+  isLoading = serverState?.isLoading,
 }: DataTableProps<TData, TValue>) {
+  const pageSizeOptions = paginate ? sizes : undefined;
   const [sorting, setSorting] = useState(initialSorting);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
@@ -89,7 +94,7 @@ export function DataTable<TData, TValue = unknown>({
     onColumnFiltersChange: setColumnFilters,
     onGlobalFilterChange: serverState?.onGlobalFilterChange ?? setGlobalFilter,
     onPaginationChange: serverState?.onPaginationChange ?? setPagination,
-    manualPagination: Boolean(serverState),
+    manualPagination: Boolean(serverState) || !paginate,
     manualFiltering: Boolean(serverState),
     manualSorting: Boolean(serverState),
     enableSortingRemoval: !serverState,
@@ -107,6 +112,7 @@ export function DataTable<TData, TValue = unknown>({
     : "";
 
   const showFilter = filterGlobal || filterColumn;
+  const showPagination = paginate && table.getPageCount() > 1;
 
   return (
     <div className="flex flex-col gap-3">
@@ -160,7 +166,7 @@ export function DataTable<TData, TValue = unknown>({
       {renderMobileRow ? (
         <div className="md:hidden">
           {mobileToolbar?.(table)}
-          {serverState?.isLoading ? <p role="status" className="py-8 text-center text-muted-foreground">Cargando registros…</p> : table.getRowModel().rows.length ? (
+          {isLoading ? <p role="status" className="py-8 text-center text-muted-foreground">Cargando registros…</p> : table.getRowModel().rows.length ? (
             <ItemGroup className={mobileRowSeparator ? "gap-0" : "gap-3"} aria-label={mobileListLabel}>
               {table.getRowModel().rows.map((row, index) => (
                 <Fragment key={row.id}>
@@ -203,7 +209,7 @@ export function DataTable<TData, TValue = unknown>({
                         size="sm"
                         className="-ml-2"
                         onClick={header.column.getToggleSortingHandler()}
-                        disabled={serverState?.isLoading}
+                        disabled={isLoading}
                       >
                         {flexRender(
                           header.column.columnDef.header,
@@ -221,7 +227,7 @@ export function DataTable<TData, TValue = unknown>({
           </TableHeader>
 
           <TableBody>
-            {serverState?.isLoading ? (
+            {isLoading ? (
               <TableRow><TableCell colSpan={columns.length} className="py-8 text-center text-muted-foreground" role="status">Cargando registros…</TableCell></TableRow>
             ) : table.getRowModel().rows.length ? (
               table.getRowModel().rows.map((row) => (
@@ -250,14 +256,14 @@ export function DataTable<TData, TValue = unknown>({
             )}
           </TableBody>
 
-          {footerRow && !serverState?.isLoading ? <TableFooter>{footerRow(table)}</TableFooter> : null}
+          {footerRow && !isLoading ? <TableFooter>{footerRow(table)}</TableFooter> : null}
         </Table>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 text-sm text-muted-foreground">
         <span aria-live="polite" aria-atomic="true">
           {serverState ? serverState.rowCount : table.getFilteredRowModel().rows.length} registro(s)
-          {table.getPageCount() > 1
+          {showPagination
             ? ` · página ${table.getState().pagination.pageIndex + 1} de ${table.getPageCount()}`
             : null}
         </span>
@@ -276,14 +282,14 @@ export function DataTable<TData, TValue = unknown>({
           </div>
         ) : null}
 
-        {table.getPageCount() > 1 ? (
+        {showPagination ? (
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
               size="sm"
               className={renderMobileRow ? "h-11 px-3 md:h-6 md:px-2" : undefined}
               onClick={() => table.previousPage()}
-              disabled={serverState?.isLoading || !table.getCanPreviousPage()}
+              disabled={isLoading || !table.getCanPreviousPage()}
             >
               Anterior
             </Button>
@@ -292,7 +298,7 @@ export function DataTable<TData, TValue = unknown>({
               size="sm"
               className={renderMobileRow ? "h-11 px-3 md:h-6 md:px-2" : undefined}
               onClick={() => table.nextPage()}
-              disabled={serverState?.isLoading || !table.getCanNextPage()}
+              disabled={isLoading || !table.getCanNextPage()}
             >
               Siguiente
             </Button>

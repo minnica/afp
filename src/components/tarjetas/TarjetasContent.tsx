@@ -36,7 +36,7 @@ X
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { toast } from "@/components/ui/sonner";
 
@@ -69,11 +69,12 @@ export default function TarjetasContent() {
   const [user, setUser] = useState<User | null>(null);
   const [cards, setCards] = useState<FinancialCard[]>([]);
   const cardsRequest = useRef<AbortController | null>(null);
-  const [currentYear, setCurrentYear] = useState(() => new Date(mexicoDayNumber()).getUTCFullYear());
-  const cyclesYearRef = useRef(currentYear);
+  const [period, setPeriod] = useState(() => {
+    const today = new Date(mexicoDayNumber());
+    return { year: today.getUTCFullYear(), month: today.getUTCMonth() + 1 };
+  });
+  const periodRef = useRef(period);
   const cyclesRequest = useRef<AbortController | null>(null);
-  const [cyclesPage, setCyclesPage] = useState(1);
-  const [cyclesPageCount, setCyclesPageCount] = useState(1);
   const [cyclesLoading, setCyclesLoading] = useState(false);
   const [cycles, setCycles] = useState<Cycle[]>([]);
 
@@ -114,26 +115,26 @@ export default function TarjetasContent() {
     }
   }, []);
 
-  const loadCycles = useCallback(async (userId: string, { mutationCompleted = false, page = 1 } = {}) => {
+  const loadCycles = useCallback(async (userId: string, { mutationCompleted = false } = {}) => {
     cyclesRequest.current?.abort();
     const controller = new AbortController();
     cyclesRequest.current = controller;
     setCyclesLoading(true);
     try {
-      const response = await apiFetch(`/api/card-cycles?userId=${userId}&year=${cyclesYearRef.current}&page=${page}`, { mutationCompleted, expectedUserId: userId, signal: controller.signal });
+      const { year, month } = periodRef.current;
+      const response = await apiFetch(`/api/card-cycles?userId=${userId}&year=${year}&month=${month}`, { mutationCompleted, expectedUserId: userId, signal: controller.signal });
       const data = await response.json();
       if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(data.error || "No se pudieron cargar los ciclos.");
       setCycles(data.cycles || []);
-      setCyclesPage(data.page || 1); setCyclesPageCount(data.pageCount || 1);
     } catch (cause) { if (!controller.signal.aborted) throw cause; }
     finally { if (!controller.signal.aborted) setCyclesLoading(false); }
   }, []);
   useEffect(() => () => cyclesRequest.current?.abort(), []);
-  function changeCyclesYear(year: number) {
-    cyclesRequest.current?.abort();
-    cyclesYearRef.current = year;
-    setCurrentYear(year); setCycles([]);
+  function changePeriod(next: typeof period) {
+    periodRef.current = next;
+    setPeriod(next);
+    setCycles([]);
     if (user) void loadCycles(user.id).catch(cause => setError(errorMessage(cause)));
   }
 
@@ -329,25 +330,6 @@ export default function TarjetasContent() {
     }
   }
 
-
-  const [activeMonthTab, setActiveMonthTab] = useState(
-    String(new Date().getMonth()),
-  );
-
-  const cyclesByMonthIndex = useMemo(() => {
-    const grouped: Record<string, Cycle[]> = {};
-    for (const cycle of cycles) {
-      if (cycle.year !== currentYear) continue;
-      const monthIndex = cycle.month - 1;
-      if (!grouped[monthIndex]) grouped[monthIndex] = [];
-      grouped[monthIndex]!.push(cycle);
-    }
-    for (const monthIndex of Object.keys(grouped)) {
-      grouped[monthIndex]!.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
-    }
-    return grouped;
-  }, [cycles, currentYear]);
-
   if (isLoading) {
     return <PageSkeleton variant="form-table" />;
   }
@@ -470,19 +452,15 @@ export default function TarjetasContent() {
             </Button>
           </CardHeader>
           <CardContent>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <HistoryYear year={currentYear} onChange={changeCyclesYear} disabled={cyclesLoading} />
-              {cyclesPageCount > 1 ? <div className="flex items-center gap-2">
-                <Button variant="outline" disabled={cyclesLoading || cyclesPage <= 1} onClick={() => user && void loadCycles(user.id, { page: cyclesPage - 1 }).catch(cause => setError(errorMessage(cause)))}>Página anterior</Button>
-                <span>{cyclesPage} / {cyclesPageCount}</span>
-                <Button variant="outline" disabled={cyclesLoading || cyclesPage >= cyclesPageCount} onClick={() => user && void loadCycles(user.id, { page: cyclesPage + 1 }).catch(cause => setError(errorMessage(cause)))}>Página siguiente</Button>
-              </div> : null}
+            <div className="mb-4">
+              <HistoryYear year={period.year} onChange={year => changePeriod({ ...period, year })} disabled={cyclesLoading} />
             </div>
             <CyclesDataTable
-              cycles={cyclesByMonthIndex[Number(activeMonthTab)] || []}
-              month={activeMonthTab}
-              onMonthChange={setActiveMonthTab}
-              monthOptions={MONTH_NAMES.map((monthName, monthIndex) => ({ value: String(monthIndex), label: `${monthName} ${currentYear}`, shortLabel: `${monthName.slice(0, 3)} ${currentYear}` }))}
+              cycles={cycles}
+              isLoading={cyclesLoading && cycles.length === 0}
+              month={String(period.month)}
+              onMonthChange={month => changePeriod({ ...period, month: Number(month) })}
+              monthOptions={MONTH_NAMES.map((name, index) => ({ value: String(index + 1), label: `${name} ${period.year}`, shortLabel: `${name.slice(0, 3)} ${period.year}` }))}
               updateCycleDates={updateCycleDates}
               updateStatement={updateStatement}
               requestedStatement={statement.cycle}

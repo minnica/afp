@@ -184,32 +184,51 @@ async function loadCycles(request: Request, generated = false, owner?: string) {
     if (generated) { url.search = ""; url.searchParams.set("year", String(new Date(mexicoDayNumber()).getUTCFullYear())); }
     const searchParams = url.searchParams;
     const cycleId = searchParams.get("cycleId");
+    const month = searchParams.get("month");
     const includeBreakdown =
       Boolean(cycleId) || searchParams.get("includeBreakdown") === "true";
-
 
     let pagination;
     let year: number;
     try {
       pagination = readPage(searchParams);
       year = readYear(searchParams.get("year"), new Date(mexicoDayNumber()).getUTCFullYear());
+      if (month !== null && !/^(?:0?[1-9]|1[0-2])$/.test(month)) throw new Error("Mes no válido.");
     } catch (error) {
       return NextResponse.json({ error: error instanceof Error ? error.message : "Filtros no válidos." }, { status: 400 });
     }
-    const extra = !cycleId && !searchParams.has("year") ? await dashboardCycleIds(prisma, userId,
-      dashboardWindow(new Date(mexicoDayNumber()), false), new Date(mexicoDayNumber() + 86400000)) : [];
-    const where = { userId, ...(cycleId ? { id: cycleId } : searchParams.has("year") ? { year } : { OR: [{ year }, { id: { in: extra.map(item => item.id) } }] }) };
-    const { cycles, totalCount, page, pageCount } = await prisma.$transaction(async tx => {
-      const totalCount = await tx.cardCycle.count({ where });
-      const pageCount = Math.max(1, Math.ceil(totalCount / pagination.pageSize));
-      const page = Math.min(pagination.page, pageCount);
-      const cycles = await tx.cardCycle.findMany({ where, select: cycleSelect,
-        orderBy: [{ year: "asc" }, { month: "asc" }, { card: { name: "asc" } }, { id: "asc" }],
-        take: cycleId ? 1 : pagination.pageSize, skip: cycleId ? 0 : (page - 1) * pagination.pageSize,
-      });
-      return { cycles, totalCount, page, pageCount };
-    }, { isolationLevel: "RepeatableRead" });
-    if (!cycles.length) return NextResponse.json(cycleId ? { cycle: null } : { cycles: [], totalCount, page, pageCount, pageSize: pagination.pageSize, year });
+    const where: Prisma.CardCycleWhereInput = { userId };
+    if (cycleId) {
+      where.id = cycleId;
+    } else if (month !== null) {
+      where.year = year;
+      where.month = Number(month);
+    } else if (searchParams.has("year")) {
+      where.year = year;
+    } else {
+      const extra = await dashboardCycleIds(prisma, userId,
+        dashboardWindow(new Date(mexicoDayNumber()), false), new Date(mexicoDayNumber() + 86400000));
+      where.OR = [{ year }, { id: { in: extra.map(item => item.id) } }];
+    }
+    const order: Prisma.CardCycleOrderByWithRelationInput[] = month !== null
+      ? [{ dueDate: "asc" }]
+      : [{ year: "asc" }, { month: "asc" }];
+    const query = {
+      where, select: cycleSelect,
+      orderBy: [...order, { card: { name: "asc" } }, { id: "asc" }],
+    } satisfies Prisma.CardCycleFindManyArgs;
+    // Un mes tiene como máximo un ciclo por tarjeta. Solo se pagina el historial.
+    const { cycles, ...pageInfo } = cycleId || month !== null
+      ? { cycles: await prisma.cardCycle.findMany(query) }
+      : await prisma.$transaction(async tx => {
+          const totalCount = await tx.cardCycle.count({ where });
+          const pageCount = Math.max(1, Math.ceil(totalCount / pagination.pageSize));
+          const page = Math.min(pagination.page, pageCount);
+          const cycles = await tx.cardCycle.findMany({ ...query, take: pagination.pageSize, skip: (page - 1) * pagination.pageSize });
+          return { cycles, totalCount, page, pageCount, pageSize: pagination.pageSize };
+        }, { isolationLevel: "RepeatableRead" });
+    const metadata = { year, totalCount: cycles.length, ...pageInfo };
+    if (!cycles.length) return NextResponse.json(cycleId ? { cycle: null } : { cycles: [], ...metadata });
     const windows = cycles.map(cycle => monthWindow(cycle.startDate, cycle.cutDate));
     const monthRanges = windows.map(item => ({ month: { gte: item.start.toISOString().slice(0, 7), lt: item.end.toISOString().slice(0, 7) } }));
     const purchaseIds = await relevantPurchaseIds(prisma, userId, windows);
@@ -217,7 +236,7 @@ async function loadCycles(request: Request, generated = false, owner?: string) {
       prisma.dailyExpense.findMany({ where: cycleExpenseWhere(userId, cycles), select: cycleExpenseSelect }),
       prisma.subscription.findMany({ where: { ...subscriptionHistoryWhere(userId, windows), cardId: { in: cycles.map(cycle => cycle.cardId) } }, select: { ...cycleSubscriptionSelect, charges: { ...cycleSubscriptionSelect.charges, where: { OR: monthRanges } } } }),
       prisma.installmentPurchase.findMany({ where: { userId, id: { in: purchaseIds.map(item => item.id) } }, select: cyclePurchaseSelect }),
-      // Una consulta para los predecesores de toda la página, sin N+1.
+      // Una consulta para los predecesores de todos los ciclos, sin N+1.
       previousCycleReferences(prisma, userId, cycles.map(cycle => cycle.id)),
     ]);
     const context = [...cycles, ...previous.map(item => ({ ...cycles.find(cycle => cycle.cardId === item.cardId)!, ...item }))];
@@ -254,7 +273,7 @@ async function loadCycles(request: Request, generated = false, owner?: string) {
       return NextResponse.json({ cycle: cyclesWithAmounts[0] || null });
     }
 
-    return NextResponse.json({ ...(generated ? { ok: true } : {}), cycles: cyclesWithAmounts, totalCount, page, pageCount, pageSize: pagination.pageSize, year });
+    return NextResponse.json({ ...(generated ? { ok: true } : {}), cycles: cyclesWithAmounts, ...metadata });
   } catch (error) {
     const accessResponse = apiAccessErrorResponse(error);
     if (accessResponse) return accessResponse;

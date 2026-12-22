@@ -23,8 +23,12 @@ test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !conne
     await db.dailyExpense.createMany({ data: Array.from({ length: 251 }, (_, index) => ({ userId: user.id, categoryId: category.id,
       concept: index % 2 ? (index === 1 ? 'CAFÈ' : 'CAFÉ') : 'Comida', amount: '1.01', cashContributionAmount: '0.01', paymentMethod: 'CASH' as const, date: new Date('2026-10-20T12:00:00Z') })) });
     await db.dailyExpense.create({ data: { userId: user.id, categoryId: category.id, concept: 'Histórico', amount: 99, paymentMethod: 'CASH', date: new Date('2001-01-01') } });
-    await db.cardCycle.createMany({ data: Array.from({ length: 12 }, (_, i) => ({ userId: user.id, cardId: card.id, year: 2024, month: i + 1,
-      startDate: new Date(Date.UTC(2024, i, 1)), cutDate: new Date(Date.UTC(2024, i + 1, 0, 12)), dueDate: new Date(Date.UTC(2024, i + 1, 20)), statementAmount: 0 })) });
+    const cyclesFor2024 = (cardId: string) => Array.from({ length: 12 }, (_, i) => ({
+      userId: user.id, cardId, year: 2024, month: i + 1,
+      startDate: new Date(Date.UTC(2024, i, 1)), cutDate: new Date(Date.UTC(2024, i + 1, 0, 12)),
+      dueDate: new Date(Date.UTC(2024, i + 1, 20)), statementAmount: 0,
+    }));
+    await db.cardCycle.createMany({ data: cyclesFor2024(card.id) });
     const current = await db.cardCycle.create({ data: { userId: user.id, cardId: card.id, year: 2026, month: 10,
       startDate: new Date('2026-10-01'), cutDate: new Date('2026-10-31T12:00:00Z'), dueDate: new Date('2026-11-20') } });
     const overdue = await db.cardCycle.create({ data: { userId: user.id, cardId: card.id, year: 2000, month: 1,
@@ -219,9 +223,24 @@ test('A13 PostgreSQL: ventanas, páginas, referencias y resumen', { skip: !conne
       assert.equal(updated.projectedCycles?.[0]?.month, 2);
       assert.equal(updated.projectedCycles?.[0]?.startDate.slice(0, 10), '2027-01-12');
     });
+    await t.test('Tarjetas reúne los nueve ciclos de diciembre aunque el año supere 100 registros', async () => {
+      const cards = await db.card.createManyAndReturn({ data: Array.from({ length: 8 }, (_, i) => ({
+        userId: user.id, name: `Tarjeta ${i + 1}`, usualCutDay: 31, usualDueDay: 20,
+      })) });
+      await db.cardCycle.createMany({ data: cards.flatMap(({ id }) => cyclesFor2024(id)) });
+      const result = await call('card-cycles', 'year=2024&month=12');
+      assert.equal(result.status, 200);
+      const cycles = array(result.body.cycles).map(record);
+      assert.equal(result.body.totalCount, 9);
+      assert.equal(cycles.length, 9);
+      assert.deepEqual(new Set(cycles.map(c => c.cardId)), new Set([card.id, ...cards.map(c => c.id)]));
+      assert.ok(cycles.every(c => c.year === 2024 && c.month === 12));
+      assert.equal(result.body.pageCount, undefined);
+      assert.equal((await call('card-cycles', 'year=2024&month=12', other)).body.totalCount, 0);
+    });
     await t.test('rechaza parámetros inválidos y autenticación ausente', async () => {
       for (const query of ['page=0', 'pageSize=101', 'startDate=2026-02-30', 'startDate=2026-10-10&endDate=2026-01-01', 'sortBy=unknown']) assert.equal((await call('expenses', query)).status, 400);
-      for (const query of ['year=0', 'pageSize=101', 'page=-1']) assert.equal((await call('card-cycles', query)).status, 400);
+      for (const query of ['year=0', 'month=0', 'month=13', 'month=1.5', 'pageSize=101', 'page=-1']) assert.equal((await call('card-cycles', query)).status, 400);
       assert.equal((await call('dashboard', 'year=bad')).status, 400);
       const noAuth = await testHandler(record(load('src/app/api/dashboard/summary/route.ts')).GET)({ url: 'http://localhost/api/dashboard/summary', headers: new Headers() });
       assert.equal(noAuth.status, 401);

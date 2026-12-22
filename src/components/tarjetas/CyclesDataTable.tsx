@@ -200,6 +200,7 @@ function CycleDetails({ cycle }: { cycle: Cycle }) {
 
 export default function CyclesDataTable({
   cycles,
+  isLoading,
   month,
   onMonthChange,
   monthOptions,
@@ -211,7 +212,7 @@ export default function CyclesDataTable({
   markCycleAsPaid,
   updatePostCutCredit,
   loadCycleBreakdown,
-}: { cycles: Cycle[]; month: string; onMonthChange: (value: string) => void; monthOptions: { value: string; label: string }[]; updateCycleDates: (id: string, dates: { startDate: string; cutDate: string; dueDate: string }) => Promise<void>; updateStatement: (id: string, values: CardStatementDraft) => Promise<void>; requestedStatement?: Cycle | null; onStatementClosed?: () => void; unmarkCycleAsPaid: (id: string) => void; markCycleAsPaid: (id: string, payment: { paidAt: string; paidAmount: string }) => Promise<void>; updatePostCutCredit: (id: string, credit: { postCutCreditAmount: string; postCutCreditDate: string; postCutCreditNotes: string }) => Promise<void>; loadCycleBreakdown?: (id: string) => Promise<Cycle | null> }) {
+}: { cycles: Cycle[]; isLoading: boolean; month: string; onMonthChange: (value: string) => void; monthOptions: { value: string; label: string }[]; updateCycleDates: (id: string, dates: { startDate: string; cutDate: string; dueDate: string }) => Promise<void>; updateStatement: (id: string, values: CardStatementDraft) => Promise<void>; requestedStatement?: Cycle | null; onStatementClosed?: () => void; unmarkCycleAsPaid: (id: string) => void; markCycleAsPaid: (id: string, payment: { paidAt: string; paidAmount: string }) => Promise<void>; updatePostCutCredit: (id: string, credit: { postCutCreditAmount: string; postCutCreditDate: string; postCutCreditNotes: string }) => Promise<void>; loadCycleBreakdown?: (id: string) => Promise<Cycle | null> }) {
   const { captureFocus, restoreFocus } = useDialogFocus();
   const [localDialog, setActiveDialog] = useState<CycleDialog | null>(null);
   const activeDialog: CycleDialog | null = requestedStatement ? { type: "statement", cycle: requestedStatement } : localDialog;
@@ -463,8 +464,8 @@ export default function CyclesDataTable({
         columns={columns}
         data={cycles}
         initialSorting={[{ id: "dueDate", desc: false }]}
-        pageSize={10}
-        pageSizeOptions={[10, 25, 50, 100]}
+        paginate={false}
+        isLoading={isLoading}
         mobileListLabel="Ciclos mensuales"
         mobileRowSeparator={false}
         renderMobileRow={(row) => <MobileCycleItem key={row.original.id} cycle={row.original} openDialog={openDialog} />}
