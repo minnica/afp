@@ -84,7 +84,7 @@ export const sourceExports = {
   'src/lib/captureProtocol.ts': { 'captureHash': 'function', 'validSecret': 'function', 'pairingCode': 'function', 'normalizePairingCode': 'function', 'deviceState': 'function', 'deviceCredential': 'function', 'sameHash': 'function', 'validateCaptureEvent': 'function', 'readCaptureJson': 'function', 'capturePackages': 'object', 'pairingLifetimeMs': 'number', 'deviceSelect': 'object' },
   'src/lib/cardBalanceTracking.ts': { 'isBalanceTrackingValid': 'function', 'getCardExposureCents': 'function', 'createBalanceTracking': 'function', 'getTrackedCard': 'function', 'loadBalanceMovements': 'function', 'runBalanceSnapshot': 'function' },
   'src/lib/cardBalances.ts': { 'getBalanceToday': 'function', 'creditBalanceSchema': 'function', 'getCardBalance': 'function', 'summarizeCardBalances': 'function' },
-  'src/lib/cardPaymentPresentation.ts': { 'getDashboardPayment': 'function', 'formatPaymentDeadline': 'function' },
+  'src/lib/cardPaymentPresentation.ts': { 'getDashboardPayment': 'function', 'getDashboardDeadline': 'function', 'formatPaymentDeadline': 'function' },
   'src/lib/cardUsagePresentation.ts': { 'sortUsageByCutDate': 'function', 'usageHistoryPeriod': 'function', 'usageHistoryOptions': 'function', 'formatUsageCutDate': 'function' },
   'src/lib/expenseFilters.ts': { 'normalizeExpenseSearch': 'function', 'parseExpenseAmountSearch': 'function', 'matchesExpenseFilters': 'function' },
   'src/lib/expenseOperations.ts': { 'runExpenseOperation': 'function' },

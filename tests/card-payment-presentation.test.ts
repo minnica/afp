@@ -42,6 +42,54 @@ test("respeta cambios de mes/año, no muta ciclos y maneja importes a centavos",
   assert.equal(amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0) / 100, 0.30);
 });
 
+test("Dashboard muestra el plazo y la fecha de pago según el día de México", () => {
+  const today = new Date("2026-12-23T05:59:59Z");
+  for (const [day, timing, urgency] of [
+    [20, "Fue hace 2 días", "overdue"],
+    [21, "Fue ayer", "overdue"],
+    [22, "Hoy", "soon"],
+    [23, "Mañana", "soon"],
+    [24, "Pasado mañana", "soon"],
+    [25, "Es en 3 días", null],
+    [28, "Es en 6 días", null],
+  ] as const) {
+    const deadline = helpers.getDashboardDeadline({ dueDate: `2026-12-${day}T00:00:00Z`, isSettled: false }, today);
+    assert.equal(deadline?.timing, timing);
+    assert.equal(deadline?.dateLabel, `${day} de diciembre de 2026`);
+    assert.equal(deadline?.urgency, urgency);
+  }
+  const january = { dueDate: "2027-01-01T00:00:00Z", isSettled: false };
+  const beforeMidnight = helpers.getDashboardDeadline(january, new Date("2027-01-01T05:59:59Z"));
+  assert.equal(beforeMidnight?.timing, "Mañana");
+  assert.equal(beforeMidnight?.dateLabel, "1 de enero de 2027");
+  assert.equal(helpers.getDashboardDeadline(january, new Date("2027-01-01T06:00:00Z"))?.timing, "Hoy");
+});
+
+test("Dashboard evita alertas de vencimiento para ciclos liquidados y proyecciones", () => {
+  const today = new Date("2026-12-22T12:00:00Z");
+  for (const dueDate of ["2026-12-21", "2026-12-22", "2026-12-23"]) {
+    assert.equal(helpers.getDashboardDeadline({ dueDate, isSettled: true }, today)?.urgency, null);
+    assert.equal(helpers.getDashboardDeadline({ dueDate }, today)?.urgency, null);
+  }
+  assert.equal(helpers.getDashboardDeadline({ dueDate: "invalid" }, today), null);
+});
+
+test("Dashboard confirma el pago junto al límite solo si la fecha ya pasó y el ciclo está pagado", () => {
+  const today = new Date("2026-12-22T12:00:00Z");
+  const paid = { paymentStatus: "PAID" as const, isSettled: true };
+  for (const dueDate of ["2026-12-21", "2026-12-16"]) {
+    assert.equal(helpers.getDashboardDeadline({ dueDate, ...paid }, today)?.showPaidIndicator, true);
+    assert.equal(helpers.getDashboardDeadline({ dueDate, paymentStatus: "NO_PAYMENT_DUE", isSettled: true }, today)?.showPaidIndicator, false);
+    for (const paymentStatus of ["PENDING", "PARTIALLY_PAID", "UNCONFIRMED"] as const) {
+      assert.equal(helpers.getDashboardDeadline({ dueDate, paymentStatus, isSettled: false }, today)?.showPaidIndicator, false);
+    }
+    assert.equal(helpers.getDashboardDeadline({ dueDate }, today)?.showPaidIndicator, false);
+  }
+  for (const dueDate of ["2026-12-22", "2026-12-23"]) {
+    assert.equal(helpers.getDashboardDeadline({ dueDate, ...paid }, today)?.showPaidIndicator, false);
+  }
+});
+
 test("las leyendas conservan el día bancario y la opción de fecha larga", () => {
   const today = new Date(Date.UTC(2026, 9, 15, 23, 59) + 6 * 3600000);
   const options = { includePreposition: true };

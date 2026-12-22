@@ -14,10 +14,10 @@ import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { formatPaymentDeadline, getDashboardPayment } from "@/lib/cardPaymentPresentation";
+import { formatPaymentDeadline, getDashboardDeadline, getDashboardPayment } from "@/lib/cardPaymentPresentation";
 import { MONTH_NAMES, formatCompactDate, formatMoney } from "@/lib/dashboardPresentation";
 import { cn } from "@/lib/utils";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck } from "lucide-react";
 
 function getLastDayOfMonthUtc(year: number, monthIndex: number) {
   return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
@@ -193,7 +193,7 @@ export default function DashboardContent() {
   const picker = <PaymentPeriodPicker period={paymentPeriod} current={currentPeriod} onChange={setPaymentPeriod} />;
   const payments = isLoading ? (
     <p role="status" className="py-10 text-center text-sm text-muted-foreground">Cargando pagos…</p>
-  ) : dashboard ? <PaymentsTable items={selected} today={now} /> : null;
+  ) : dashboard ? <PaymentsTable items={selected} today={now} mobile={mobile} /> : null;
 
   if (isLoading && !summary) {
     return <PageSkeleton variant="dashboard" />;
@@ -256,7 +256,32 @@ export default function DashboardContent() {
 
 type PaymentCycle = Dashboard["cycles"][number] | NonNullable<Dashboard["projectedCycles"]>[number];
 
-function PaymentsTable({ items, today }: { items: PaymentCycle[]; today: Date }) {
+function DesktopDeadline({ cycle, today }: { cycle: PaymentCycle; today: Date }) {
+  const deadline = getDashboardDeadline(cycle, today);
+  if (!deadline) return "–";
+
+  return (
+    <>
+      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 align-middle">
+        <span className={cn("text-base font-semibold tabular-nums",
+          deadline.urgency === "overdue" && "text-destructive",
+          deadline.urgency === "soon" && "text-warning",
+        )}>{deadline.timing}</span>
+        {deadline.showPaidIndicator && (
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
+            <CircleCheck className="size-3.5" aria-hidden="true" />
+            Pagado
+          </span>
+        )}
+      </span>
+      <time className="mt-1 block text-xs font-normal text-muted-foreground" dateTime={cycle.dueDate.slice(0, 10)}>
+        {deadline.dateLabel}
+      </time>
+    </>
+  );
+}
+
+function PaymentsTable({ items, today, mobile }: { items: PaymentCycle[]; today: Date; mobile: boolean }) {
   const payments = items.map(cycle => {
     const stored = "displayStatus" in cycle ? cycle : null;
     const payment = getDashboardPayment(cycle, today);
@@ -265,6 +290,11 @@ function PaymentsTable({ items, today }: { items: PaymentCycle[]; today: Date })
       : "Estimado";
     return {
       cycle, card: cycle.card, payment, source,
+      deadline: mobile
+        ? formatPaymentDeadline(cycle.dueDate, today, { includeYear: true }).split(/ (?=\[)/).map((part, index) => (
+            <span key={part} className={cn("block", index > 0 && "text-xs font-normal text-muted-foreground")}>{part}</span>
+          ))
+        : <DesktopDeadline cycle={cycle} today={today} />,
       status: stored?.displayStatus ?? "PROJECTED",
       partial: stored?.paymentStatus === "PARTIALLY_PAID" ? stored.pendingAmount : null,
     };
@@ -286,7 +316,7 @@ function PaymentsTable({ items, today }: { items: PaymentCycle[]; today: Date })
   }
 
   return (
-    <div>
+    <div className="@container/payments">
       {payments.some(item => item.status === "PROJECTED") && (
         <p className="mb-3 text-sm text-muted-foreground">
           La proyección usa las fechas habituales de cada tarjeta e incluye cargos registrados, mensualidades y suscripciones.
@@ -318,8 +348,8 @@ function PaymentsTable({ items, today }: { items: PaymentCycle[]; today: Date })
         </ItemContent>
       </Item>
 
-      <div className="grid gap-3 md:hidden" role="list" aria-label="Pagos de tarjetas del mes">
-        {payments.map(({ card, cycle, payment, status, source, partial }) => (
+      <div className="grid gap-3 md:@2xl/payments:hidden" role="list" aria-label="Pagos de tarjetas del mes">
+        {payments.map(({ card, cycle, payment, status, source, partial, deadline }) => (
           <div
             key={cycle.id}
             role="listitem"
@@ -346,40 +376,41 @@ function PaymentsTable({ items, today }: { items: PaymentCycle[]; today: Date })
               </div>
               <div className="min-w-0 text-right">
                 <dt className="text-xs text-muted-foreground">Límite de pago</dt>
-                <dd className="mt-1 text-sm font-semibold">
-                  {formatPaymentDeadline(cycle.dueDate, today, { includeYear: true }).split(/ (?=\[)/).map((part, index) => (
-                    <span key={part} className={cn("block", index > 0 && "text-xs font-normal text-muted-foreground")}>{part}</span>
-                  ))}
-                </dd>
+                <dd className="mt-1 text-sm font-semibold">{deadline}</dd>
               </div>
             </dl>
           </div>
         ))}
       </div>
 
-      <div className="hidden md:block">
+      <div className="hidden md:@2xl/payments:block">
         <Table aria-label="Pagos de tarjetas del mes">
           <TableHeader>
             <TableRow>
               <TableHead>Tarjeta</TableHead>
               <TableHead>Pago del período</TableHead>
-              <TableHead>Límite de pago</TableHead>
               <TableHead>Corte</TableHead>
-              <TableHead>Estado</TableHead>
+              <TableHead className="rounded-t-lg bg-(--notice-card)/10 px-4 font-semibold text-(--notice-card)">
+                <span className="flex items-center gap-2">
+                  <CalendarClock className="size-4" aria-hidden="true" />
+                  Límite de pago
+                </span>
+              </TableHead>
+              <TableHead className="pl-4">Estado</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {payments.map(({ card, cycle, payment, status, source, partial }) => (
+            {payments.map(({ card, cycle, payment, status, source, partial, deadline }) => (
               <TableRow key={cycle.id}>
                 <TableCell className={cn("font-medium", getPayrollAccentClass(cycle.dueDate))}>{card.name}</TableCell>
-                <TableCell>
+                <TableCell className="whitespace-normal">
                   <p className="text-base font-semibold tabular-nums">{formatMoney(payment.amount)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{source}</p>
                   {partial !== null && <p className="mt-1 text-xs text-warning">Pago parcial · Pendiente: {formatMoney(partial)}</p>}
                 </TableCell>
-                <TableCell className="font-semibold">{formatCompactDate(cycle.dueDate, today)}</TableCell>
-                <TableCell>{formatCompactDate(cycle.cutDate, today)}</TableCell>
-                <TableCell>
+                <TableCell className="text-muted-foreground">{formatCompactDate(cycle.cutDate, today)}</TableCell>
+                <TableCell className="bg-(--notice-card)/5 px-4">{deadline}</TableCell>
+                <TableCell className="pl-4">
                   <Badge variant="outline" className={getStatusBadgeClass(status)}>{getStatusLabel(status)}</Badge>
                 </TableCell>
               </TableRow>
